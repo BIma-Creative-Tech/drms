@@ -20,7 +20,7 @@
     "check:privacy-notice": "npm run check:privacy-notice -w apps/web"
   },
   "overrides": {
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.0",
     "graphql-scalars": "2.0.1",
     "nodemailer": "10.0.10",
     "sass": "1.105.0",
