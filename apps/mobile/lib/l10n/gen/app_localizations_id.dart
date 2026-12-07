@@ -6453,4 +6453,45 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get onbResetPasswordBody =>
       'Berikan langsung kepada pengguna. Kata sandi ini hanya ditampilkan sekali; saat login berikutnya pengguna wajib menggantinya.';
+
+  @override
+  String get receiptQueueTitle => 'Verifikasi Nota';
+
+  @override
+  String get receiptQueueSectionTitle => 'Nota reimburse menunggu verifikasi';
+
+  @override
+  String receiptQueueCount(int count) {
+    return '$count reimburse';
+  }
+
+  @override
+  String get receiptQueueEmpty => 'Tidak ada nota reimburse yang menunggu verifikasi.';
+
+  @override
+  String get receiptQueueHint =>
+      'Buka pengajuan, validasi tiap nota, lalu tekan Verifikasi nota. Setelah itu pengajuan masuk Antrian Transfer.';
+
+  @override
+  String get receiptQueueRevision => 'Revisi nota, menunggu pemohon';
+
+  @override
+  String get receiptVerifyAll => 'Verifikasi nota';
+
+  @override
+  String get receiptVerifyAllNote =>
+      'Semua nota harus valid dan flag peringatan sudah ditandai diperiksa. Setelah ini pengajuan masuk Antrian Transfer.';
+
+  @override
+  String get receiptVerifyAllDone => 'Nota terverifikasi, pengajuan masuk Antrian Transfer.';
+
+  @override
+  String receiptNotValidCount(int count) {
+    return '$count nota belum valid.';
+  }
+
+  @override
+  String receiptOpenWarningCount(int count) {
+    return '$count flag peringatan belum ditandai diperiksa.';
+  }
 }

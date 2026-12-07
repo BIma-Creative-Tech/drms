@@ -19,6 +19,7 @@ import '../../addendum/presentation/addendum_providers.dart';
 import '../../addendum/presentation/addendum_screens.dart';
 import '../../companies/presentation/company_chip.dart';
 import '../../loans/presentation/loan_providers.dart';
+import '../../finance/presentation/receipt_review_queue.dart';
 import '../../loans/presentation/loan_widgets.dart';
 import '../application/inbox_providers.dart';
 
@@ -47,6 +48,7 @@ class InboxScreen extends ConsumerWidget {
           ref.invalidate(addendumInboxProvider);
           ref.invalidate(loanInboxProvider);
           ref.invalidate(lpjQueueProvider);
+          ref.invalidate(receiptReviewQueueProvider);
           return ref.refresh(inboxProvider.future);
         },
         child: AsyncBody(
@@ -59,6 +61,7 @@ class InboxScreen extends ConsumerWidget {
                     const AddendumInboxSection(),
                     const LoanInboxSection(),
                     const LpjQueueSection(),
+                    const ReceiptReviewSection(),
                     PkEmptyState(icon: Icons.task_alt, message: t.inboxEmpty),
                   ],
                 )
@@ -66,7 +69,14 @@ class InboxScreen extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                   itemCount: page.items.length + 1,
                   itemBuilder: (_, i) => i == 0
-                      ? const Column(children: [AddendumInboxSection(), LoanInboxSection(), LpjQueueSection()])
+                      ? const Column(
+                          children: [
+                            AddendumInboxSection(),
+                            LoanInboxSection(),
+                            LpjQueueSection(),
+                            ReceiptReviewSection(),
+                          ],
+                        )
                       : InboxCard(item: page.items[i - 1]),
                 ),
         ),

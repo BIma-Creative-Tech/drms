@@ -11226,6 +11226,72 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Berikan langsung kepada pengguna. Kata sandi ini hanya ditampilkan sekali; saat login berikutnya pengguna wajib menggantinya.'**
   String get onbResetPasswordBody;
+
+  /// No description provided for @receiptQueueTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Verifikasi Nota'**
+  String get receiptQueueTitle;
+
+  /// No description provided for @receiptQueueSectionTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Nota reimburse menunggu verifikasi'**
+  String get receiptQueueSectionTitle;
+
+  /// No description provided for @receiptQueueCount.
+  ///
+  /// In id, this message translates to:
+  /// **'{count} reimburse'**
+  String receiptQueueCount(int count);
+
+  /// No description provided for @receiptQueueEmpty.
+  ///
+  /// In id, this message translates to:
+  /// **'Tidak ada nota reimburse yang menunggu verifikasi.'**
+  String get receiptQueueEmpty;
+
+  /// No description provided for @receiptQueueHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Buka pengajuan, validasi tiap nota, lalu tekan Verifikasi nota. Setelah itu pengajuan masuk Antrian Transfer.'**
+  String get receiptQueueHint;
+
+  /// No description provided for @receiptQueueRevision.
+  ///
+  /// In id, this message translates to:
+  /// **'Revisi nota, menunggu pemohon'**
+  String get receiptQueueRevision;
+
+  /// No description provided for @receiptVerifyAll.
+  ///
+  /// In id, this message translates to:
+  /// **'Verifikasi nota'**
+  String get receiptVerifyAll;
+
+  /// No description provided for @receiptVerifyAllNote.
+  ///
+  /// In id, this message translates to:
+  /// **'Semua nota harus valid dan flag peringatan sudah ditandai diperiksa. Setelah ini pengajuan masuk Antrian Transfer.'**
+  String get receiptVerifyAllNote;
+
+  /// No description provided for @receiptVerifyAllDone.
+  ///
+  /// In id, this message translates to:
+  /// **'Nota terverifikasi, pengajuan masuk Antrian Transfer.'**
+  String get receiptVerifyAllDone;
+
+  /// No description provided for @receiptNotValidCount.
+  ///
+  /// In id, this message translates to:
+  /// **'{count} nota belum valid.'**
+  String receiptNotValidCount(int count);
+
+  /// No description provided for @receiptOpenWarningCount.
+  ///
+  /// In id, this message translates to:
+  /// **'{count} flag peringatan belum ditandai diperiksa.'**
+  String receiptOpenWarningCount(int count);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

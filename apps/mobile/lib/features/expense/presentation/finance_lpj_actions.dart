@@ -8,6 +8,7 @@ import '../../../core/format/rupiah.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/action_feedback.dart';
 import '../../approvals/application/inbox_providers.dart';
+import '../../finance/application/finance_providers.dart';
 import '../application/expense_providers.dart';
 import '../data/expense_api.dart';
 import '../domain/expense_request.dart';
@@ -27,6 +28,9 @@ bool showsFinanceLpjBar(ExpenseDetail d) =>
 bool canReviewReceipt(ExpenseDetail d, ReceiptInfo r) =>
     d.allowedActions.contains('receipt_verify') && r.status != 'removed';
 
+/// D0712: Reimburse "Disetujui" — Finance's "Verifikasi nota" (server `verify_receipts` allowed: Finance of the PT).
+bool showsReceiptVerifyBar(ExpenseDetail d) => d.allowedActions.contains('verify_receipts');
+
 /// "Tandai flag diperiksa" on an open flag.
 bool canReviewFlag(ExpenseDetail d, FlagInfo f) => d.allowedActions.contains('review_flag') && f.status == 'open';
 
@@ -37,6 +41,7 @@ String financeLpjActionLabel(AppLocalizations t, FinanceLpjAction action) => swi
   FinanceLpjAction.receiptVerify => t.receiptActionVerify,
   FinanceLpjAction.receiptReject => t.receiptActionReject,
   FinanceLpjAction.flagReview => t.flagReviewAction,
+  FinanceLpjAction.verifyReceipts => t.receiptVerifyAll,
 };
 
 /// Confirm (or the note / reason dialog) → POST → refresh the detail and the LPJ queue → result popup (the server's
@@ -63,12 +68,16 @@ Future<void> runFinanceLpjAction(
   };
   String? text;
   switch (action) {
-    case FinanceLpjAction.verify || FinanceLpjAction.receiptVerify:
+    case FinanceLpjAction.verify || FinanceLpjAction.receiptVerify || FinanceLpjAction.verifyReceipts:
       final yes = await confirmAction(
         context,
         action: label,
         summary: summary,
-        note: action == FinanceLpjAction.verify ? t.lpjVerifyNote : null,
+        note: switch (action) {
+          FinanceLpjAction.verify => t.lpjVerifyNote,
+          FinanceLpjAction.verifyReceipts => t.receiptVerifyAllNote,
+          _ => null,
+        },
       );
       if (!yes) return;
     case FinanceLpjAction.requestRevision:
@@ -105,6 +114,9 @@ Future<void> runFinanceLpjAction(
   void refresh() {
     ref.invalidate(requestDetailProvider(d.id));
     ref.invalidate(lpjQueueProvider);
+    // D0712: a verified reimburse leaves the receipt review and enters the transfer queue
+    ref.invalidate(receiptReviewQueueProvider);
+    ref.invalidate(transferQueueProvider);
   }
 
   try {
@@ -124,6 +136,7 @@ Future<void> runFinanceLpjAction(
       FinanceLpjAction.receiptVerify => t.receiptVerifiedDone,
       FinanceLpjAction.receiptReject => t.receiptRejectedDone,
       FinanceLpjAction.flagReview => t.flagReviewedDone,
+      FinanceLpjAction.verifyReceipts => t.receiptVerifyAllDone,
     };
     if (context.mounted) await showActionResult(context, message: done, action: label);
   } on Object catch (e) {
@@ -180,6 +193,48 @@ class FinanceLpjBar extends ConsumerWidget {
                 ),
               ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// D0712: bottom bar of an approved Reimburse for Finance — "Verifikasi nota" (web ReimburseReceiptReview), with what
+/// still blocks it above (receipts not valid yet, warning flags not reviewed); the server checks again (409).
+class ReimburseReceiptsBar extends ConsumerWidget {
+  const ReimburseReceiptsBar({super.key, required this.detail});
+  final ExpenseDetail detail;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = AppLocalizations.of(context);
+    final notValid = detail.receipts.where((r) => r.status != 'valid' && r.status != 'removed').length;
+    final openWarnings = detail.flags.where((f) => f.level == 'warning' && f.status == 'open').length;
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pk.warnText);
+    return Column(
+      key: const Key('receipts-finance-bar'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (notValid > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(t.receiptNotValidCount(notValid), key: const Key('receipts-not-valid'), style: style),
+          ),
+        if (openWarnings > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              t.receiptOpenWarningCount(openWarnings),
+              key: const Key('receipts-open-warnings'),
+              style: style,
+            ),
+          ),
+        FilledButton.icon(
+          key: const Key('action-verify-receipts'),
+          onPressed: () => runFinanceLpjAction(context, ref, detail, FinanceLpjAction.verifyReceipts),
+          icon: const Icon(Icons.verified_outlined),
+          label: Text(t.receiptVerifyAll),
         ),
       ],
     );

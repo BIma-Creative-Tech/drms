@@ -23,7 +23,7 @@ enum RequesterAction {
 
 /// D2510: Finance actions on an LPJ / its receipts / flags (`allowedActions` `lpj_verify`, `lpj_request_revision`,
 /// `receipt_verify` (+ reject), `review_flag`). "settle" stays on the web.
-enum FinanceLpjAction { verify, requestRevision, receiptVerify, receiptReject, flagReview }
+enum FinanceLpjAction { verify, requestRevision, receiptVerify, receiptReject, flagReview, verifyReceipts }
 
 class ExpensePage {
   const ExpensePage(this.items, this.nextCursor);
@@ -201,6 +201,9 @@ class ExpenseApi {
         'flags/$targetId/review',
         {if (text != null && text.trim().isNotEmpty) 'note': text.trim()},
       ),
+      // D0712: Reimburse "Disetujui" → "Nota Terverifikasi (Antri Transfer)" once every receipt is valid (web
+      // ReimburseReceiptReview); 409 while a receipt is not valid or a warning flag is still open.
+      FinanceLpjAction.verifyReceipts => ('verify-receipts', const <String, dynamic>{}),
     };
     return client.run(
       (d) => d.post<dynamic>('/expense-requests/$requestId/$path', data: body, options: _idem(idempotencyKey)),

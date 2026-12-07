@@ -6,6 +6,7 @@ import '../../../core/network/api_client.dart';
 import '../../expense/data/expense_mappers.dart';
 import '../../expense/domain/expense_request.dart';
 import '../../expense/domain/project_loan_instruction.dart';
+import '../../expense/domain/request_status.dart';
 
 enum Decision { acknowledge, approve, reject }
 
@@ -35,6 +36,20 @@ class ApprovalsApi {
       for (final i in ((data as Map<String, dynamic>)['items'] as List<dynamic>? ?? const []))
         summaryFromJson(i as Map<String, dynamic>),
     ],
+  );
+
+  /// D0712 (user 2026-12-07, parity with the web "Antrian Transfer" receipt review, ReimburseReceiptReview.tsx):
+  /// Reimburse "Disetujui" (Finance validates each receipt, then "Verifikasi nota") and "Revisi Nota" (waiting for the
+  /// requester) within the caller's read scope and PT selection — the existing list endpoint, no server change.
+  Future<List<ExpenseSummary>> receiptReviewQueue() => client.run(
+    (d) => d.get<dynamic>(
+      '/expense-requests',
+      queryParameters: {'scope': 'all', 'type': 'reimburse', 'status': 'approved,receipt_revision', 'limit': 100},
+    ),
+    (data) => sortReceiptReviewQueue([
+      for (final i in ((data as Map<String, dynamic>)['items'] as List<dynamic>? ?? const []))
+        summaryFromJson(i as Map<String, dynamic>),
+    ]),
   );
 
   /// Signature drawn on screen → `media-signatures` id (PNG ≤ 800×300, ≤ 50 KB, requirements §9).
@@ -110,4 +125,21 @@ class ApprovalsApi {
     ),
     (data) => detailFromJson(data as Map<String, dynamic>),
   );
+}
+
+/// D0712: "Disetujui" (Finance's turn) before "Revisi Nota" (the requester's), each by needed date (none last), then
+/// oldest first — the web review list order (`sort: 'neededDate'`).
+List<ExpenseSummary> sortReceiptReviewQueue(List<ExpenseSummary> items) {
+  int rank(ExpenseSummary r) => r.status == RequestStatus.approved ? 0 : 1;
+  return [...items]..sort((a, b) {
+    final s = rank(a).compareTo(rank(b));
+    if (s != 0) return s;
+    final an = a.neededDate, bn = b.neededDate;
+    if (an != bn) {
+      if (an == null) return 1;
+      if (bn == null) return -1;
+      return an.compareTo(bn);
+    }
+    return a.id.compareTo(b.id);
+  });
 }
