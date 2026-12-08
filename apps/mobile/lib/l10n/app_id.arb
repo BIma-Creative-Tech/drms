@@ -4934,5 +4934,37 @@
   "onbResetPasswordAction": "Reset kata sandi",
   "onbResetPasswordHint": "Untuk pengguna yang lupa kata sandi: membuat kata sandi sementara baru yang wajib diganti saat login berikutnya.",
   "onbResetPasswordNote": "Kata sandi lama tidak berlaku lagi. Pengguna login dengan kata sandi sementara yang ditampilkan, lalu wajib membuat kata sandi baru.",
-  "onbResetPasswordBody": "Berikan langsung kepada pengguna. Kata sandi ini hanya ditampilkan sekali; saat login berikutnya pengguna wajib menggantinya."
+  "onbResetPasswordBody": "Berikan langsung kepada pengguna. Kata sandi ini hanya ditampilkan sekali; saat login berikutnya pengguna wajib menggantinya.",
+  "receiptQueueTitle": "Verifikasi Nota",
+  "receiptQueueSectionTitle": "Nota reimburse menunggu verifikasi",
+  "receiptQueueCount": "{count} reimburse",
+  "@receiptQueueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "receiptQueueEmpty": "Tidak ada nota reimburse yang menunggu verifikasi.",
+  "receiptQueueHint": "Buka pengajuan, validasi tiap nota, lalu tekan Verifikasi nota. Setelah itu pengajuan masuk Antrian Transfer.",
+  "receiptQueueRevision": "Revisi nota, menunggu pemohon",
+  "receiptVerifyAll": "Verifikasi nota",
+  "receiptVerifyAllNote": "Semua nota harus valid dan flag peringatan sudah ditandai diperiksa. Setelah ini pengajuan masuk Antrian Transfer.",
+  "receiptVerifyAllDone": "Nota terverifikasi, pengajuan masuk Antrian Transfer.",
+  "receiptNotValidCount": "{count} nota belum valid.",
+  "@receiptNotValidCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "receiptOpenWarningCount": "{count} flag peringatan belum ditandai diperiksa.",
+  "@receiptOpenWarningCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

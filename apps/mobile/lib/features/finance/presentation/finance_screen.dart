@@ -25,10 +25,12 @@ import '../../loans/presentation/loan_providers.dart';
 import '../../loans/presentation/loan_transfer_orders.dart';
 import '../application/finance_providers.dart';
 import '../domain/transfer_queue.dart';
+import 'receipt_review_queue.dart';
 
 /// DRMS 10/10 point 10 (WA-13): "Finance" on the APK — the web "Antrian Transfer" (search, jenis filter, SLA badge,
 /// "Selisih nota (n)", pages) with "Catat transfer" per request for Finance of its PT, and the LPJ verification
-/// list (read-only; the verification itself stays on the request detail / web) and (phase 3) the recorded transfers that
+/// list (read-only; the verification itself stays on the request detail / web), D0712 the reimburse receipt
+/// verification list (same: the request detail verifies) and (phase 3) the recorded transfers that
 /// can still be voided. Online reads.
 class FinanceScreen extends ConsumerWidget {
   const FinanceScreen({super.key, this.initialTab = 0});
@@ -39,9 +41,14 @@ class FinanceScreen extends ConsumerWidget {
     final t = AppLocalizations.of(context);
     final n = ref.watch(transferQueueProvider).value?.length;
     final lpj = ref.watch(lpjQueueProvider).value?.length;
+    // D0712: Reimburse "Disetujui" waiting for the receipt verification (the count = Finance's turn only)
+    final nota = switch (ref.watch(receiptReviewQueueProvider).value) {
+      final items? => receiptReviewActionable(items),
+      null => null,
+    };
     return DefaultTabController(
-      length: 3,
-      initialIndex: initialTab.clamp(0, 2),
+      length: 4,
+      initialIndex: initialTab.clamp(0, 3),
       child: Scaffold(
         appBar: AppBar(
           title: Text(t.financeTitle),
@@ -53,13 +60,19 @@ class FinanceScreen extends ConsumerWidget {
                 key: const Key('tab-transfer-queue'),
                 text: n == null ? t.transferQueueTitle : '${t.transferQueueTitle} ($n)',
               ),
+              Tab(
+                key: const Key('tab-receipt-review'),
+                text: nota == null ? t.receiptQueueTitle : '${t.receiptQueueTitle} ($nota)',
+              ),
               Tab(key: const Key('tab-lpj-queue'), text: lpj == null ? t.lpjVerifyTitle : '${t.lpjVerifyTitle} ($lpj)'),
               // phase 3 (user 2026-10-19): the web "Transfer tercatat — dapat dibatalkan" below the queue
               Tab(key: const Key('tab-voidable-transfers'), text: t.voidTransferTab),
             ],
           ),
         ),
-        body: const TabBarView(children: [TransferQueueView(), _LpjQueueView(), VoidableTransfersView()]),
+        body: const TabBarView(
+          children: [TransferQueueView(), ReceiptReviewQueueView(), _LpjQueueView(), VoidableTransfersView()],
+        ),
       ),
     );
   }

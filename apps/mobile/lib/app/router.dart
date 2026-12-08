@@ -175,13 +175,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
-      // DRMS 10/10 point 10: "Finance" — Antrian Transfer (`?tab=lpj` = Verifikasi LPJ) and "Catat transfer".
+      // DRMS 10/10 point 10: "Finance" — Antrian Transfer (`?tab=nota` = Verifikasi Nota reimburse, D0712; `?tab=lpj` =
+      // Verifikasi LPJ) and "Catat transfer".
       GoRoute(
         path: '/finance',
         builder: (_, s) => FinanceScreen(
           initialTab: switch (s.uri.queryParameters['tab']) {
-            'lpj' => 1,
-            'void' => 2,
+            'nota' => 1,
+            'lpj' => 2,
+            'void' => 3,
             _ => 0,
           },
         ),

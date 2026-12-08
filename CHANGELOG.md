@@ -19,6 +19,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **cross-spawn 7.0.6 → 7.1.2** in the lockfile (CVE-2026-137199 CRITICAL, CVE-2026-137197/137198 HIGH): the image
   Trivy gate (fixable CRITICAL) failed on the build/migrate image; `^7.0.6` range, no override needed.
 
+**APK 0.16.2 (APK-only, works with server 0.24.0)** (branch `feat/d0712-apk-reimburse-review`, pubspec `0.16.2+1`,
+release notes `docs/release-notes/apk/0.16.2.md`): no server change, no migration, no API change.
+
+### Added
+
+- **APK: Finance verifies reimburse receipts (user 2026-12-07, parity with the web, PB/LAS/2611/0049).** A Reimburse
+  "Disetujui" waits for Finance's receipt verification before the transfer queue; the web lists it at the top of
+  "Antrian Transfer", the APK had no list and no "Verifikasi nota", so it appeared on the APK only after the web
+  verification. Finance › new tab "Verifikasi Nota (n)" (Disetujui, then Revisi Nota; existing list endpoint,
+  Finance only), the request detail gets the "Verifikasi nota" bar (`verify-receipts`, with the receipts not valid
+  yet and open warning flags shown above), and the Persetujuan inbox a "Nota reimburse menunggu verifikasi" section.
+  Deep link `/finance?tab=nota`.
+
 **APK 0.16.1 (APK-only, works with server 0.24.0)** (branch `feat/d1311-apk-icloan-instruct`, pubspec `0.16.1+1`,
 release notes `docs/release-notes/apk/0.16.1.md`): no server change, no migration, no API change.
 

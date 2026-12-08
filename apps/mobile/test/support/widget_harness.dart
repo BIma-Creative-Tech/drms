@@ -14,6 +14,8 @@ import 'package:proyekkas/features/auth/domain/user_profile.dart';
 import 'package:proyekkas/core/network/api_exception.dart';
 import 'package:proyekkas/features/addendum/domain/addendum.dart';
 import 'package:proyekkas/features/addendum/presentation/addendum_providers.dart';
+import 'package:proyekkas/features/approvals/application/inbox_providers.dart';
+import 'package:proyekkas/features/expense/domain/expense_request.dart';
 import 'package:proyekkas/features/home/application/menu_providers.dart';
 import 'package:proyekkas/features/progress/application/progress_providers.dart';
 import 'package:proyekkas/features/projects/application/projects_providers.dart';
@@ -63,6 +65,7 @@ Future<void> pumpScreen(
   bool stubProgress = true,
   bool stubRap = true,
   bool stubMenu = true,
+  bool stubReceiptQueue = true,
 }) async {
   await initializeDateFormatting('id');
   tester.view.physicalSize = const Size(1200, 3200);
@@ -98,6 +101,9 @@ Future<void> pumpScreen(
             final p = ref.watch(currentProfileProvider);
             return p == null ? const [] : fallbackMenu(p);
           }),
+        // D0712: Finance screens (Finance tab, inbox section) read the reimburse receipt review list; empty unless a
+        // test provides it (stubReceiptQueue: false + its own override).
+        if (stubReceiptQueue) receiptReviewQueueProvider.overrideWith((ref) async => const <ExpenseSummary>[]),
         ...overrides,
       ],
       child: MaterialApp(

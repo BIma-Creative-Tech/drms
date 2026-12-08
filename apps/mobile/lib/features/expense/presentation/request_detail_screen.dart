@@ -662,6 +662,10 @@ class _DecisionBar extends ConsumerWidget {
     if (showsFinanceLpjBar(detail) && !canAck && !canApprove && !canReject) {
       return bar(FinanceLpjBar(detail: detail));
     }
+    // D0712: Finance on an approved Reimburse — "Verifikasi nota" (per receipt Valid / Tolak stays on each receipt).
+    if (showsReceiptVerifyBar(detail) && !canAck && !canApprove && !canReject) {
+      return bar(ReimburseReceiptsBar(detail: detail));
+    }
     if (!canAck && !canApprove && !canReject) return const SizedBox.shrink();
 
     Future<void> open(Decision decision) async {
