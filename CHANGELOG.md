@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `IN_PLACE` and `RETURN_DOM` types only. 3.5.1 is younger than `min-release-age=7`.
 - **ws 8.21.3 → 8.23.1** in the lockfile (GHSA-37g9-w4hg-h9qr, high: memory exhaustion via unbounded pong replies,
   published 2026-12-01), via `payload` (`^8.16.0`), no override needed.
+- **cross-spawn 7.0.6 → 7.1.2** in the lockfile (CVE-2026-137199 CRITICAL, CVE-2026-137197/137198 HIGH): the image
+  Trivy gate (fixable CRITICAL) failed on the build/migrate image; `^7.0.6` range, no override needed.
 
 **APK 0.16.1 (APK-only, works with server 0.24.0)** (branch `feat/d1311-apk-icloan-instruct`, pubspec `0.16.1+1`,
 release notes `docs/release-notes/apk/0.16.1.md`): no server change, no migration, no API change.
