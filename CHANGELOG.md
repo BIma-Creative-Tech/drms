@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Web dev-dependency security fix (next web release; no code change)** (branch `fix/d2912-aab-gitleaks-allow`):
+
+### Security
+
+- **vite 8.3.0 → 8.3.8** via `overrides` (CVE-2026-140097 CRITICAL, fixed in 8.3.7; the image Trivy gate failed on
+  every branch). Only `vitest` / `@vitest/mocker` pull it in (dev/test), but it sat in the migrate image. Brings
+  rolldown 1.2.9 → 1.2.19 and vite's own postcss 8.5.28 → 8.5.35; all older than `min-release-age=7`. Remove the
+  override once vitest's own lock resolution passes 8.3.7.
+
 **APK 0.17.0 — Google Play build (APK-only, works with server 0.24.0)** (branch `feat/d2912-play-release`, pubspec
 `0.17.0+1`, release notes `docs/release-notes/apk/0.17.0.md`; user 2026-12-29: publish on Google Play from a personal
 Play Console account): no server change, no migration, no API change.
