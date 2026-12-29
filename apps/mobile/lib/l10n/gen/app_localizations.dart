@@ -349,6 +349,30 @@ abstract class AppLocalizations {
   /// **'Pasang APK versi baru di atas aplikasi ini, tanpa menghapusnya. Data dan login tetap tersimpan.'**
   String get updateHowTo;
 
+  /// No description provided for @updatePlayHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Perbarui RR Teams lewat Google Play Store.'**
+  String get updatePlayHint;
+
+  /// No description provided for @updatePlayOpen.
+  ///
+  /// In id, this message translates to:
+  /// **'Buka Google Play'**
+  String get updatePlayOpen;
+
+  /// No description provided for @updatePlayOpenFailed.
+  ///
+  /// In id, this message translates to:
+  /// **'Google Play tidak bisa dibuka. Buka aplikasi Play Store, lalu cari \"RR Teams\".'**
+  String get updatePlayOpenFailed;
+
+  /// No description provided for @updatePlayHowTo.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembaruan dipasang dari Google Play. Data dan login tetap tersimpan.'**
+  String get updatePlayHowTo;
+
   /// No description provided for @releaseNotesTitle.
   ///
   /// In id, this message translates to:

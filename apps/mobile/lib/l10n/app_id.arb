@@ -74,6 +74,10 @@
   },
   "updateAvailableTap": "Ketuk untuk melihat yang baru dan cara memperbarui.",
   "updateHowTo": "Pasang APK versi baru di atas aplikasi ini, tanpa menghapusnya. Data dan login tetap tersimpan.",
+  "updatePlayHint": "Perbarui RR Teams lewat Google Play Store.",
+  "updatePlayOpen": "Buka Google Play",
+  "updatePlayOpenFailed": "Google Play tidak bisa dibuka. Buka aplikasi Play Store, lalu cari \"RR Teams\".",
+  "updatePlayHowTo": "Pembaruan dipasang dari Google Play. Data dan login tetap tersimpan.",
   "releaseNotesTitle": "Yang baru di versi {version}",
   "@releaseNotesTitle": {
     "placeholders": {
