@@ -26,6 +26,14 @@
 #                                      certificate SHA-256 + CHANGELOG link, assets = the three ABI APKs +
 #                                      SHA256SUMS.txt (never the obfuscation symbols). Only this job gets
 #                                      `contents: write`; the workflow default stays read.
+#   proyekkas-prod-play-aab            same job (Google Play, user 2026-12-29): an Android App Bundle of the prod
+#                                      flavor with PK_DISTRIBUTION=play (no APK download link in the app) and
+#                                      versionCode = 10000 + run number, so it is always above the split APKs
+#                                      (1000/2000/4000 + run) and phones that sideloaded /unduh update from Play
+#                                      without an uninstall. Signed with the same production key (it is the Play
+#                                      app signing key, uploaded once with PEPK, and the upload key until a
+#                                      separate one is registered). Upload: Play Console by hand,
+#                                      docs/proyekkas/runbooks/rilis-play.md. Also attached to the GitHub Release.
 name: mobile
 
 on:
@@ -232,7 +240,7 @@ jobs:
     # Tag pushes only: a merge to main never builds a production APK (release gate, decision 2026-09-27).
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/mobile-v')
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
-    timeout-minutes: 75 # self-hosted = 2 vCPU / 4 GiB (debug + 3-ABI release build)
+    timeout-minutes: 110 # self-hosted = 2 vCPU / 4 GiB (3-ABI release APKs + the Play AAB)
     # The production keystore secrets exist ONLY as secrets of this environment (deployment tags
     # restricted to mobile-v*). Required reviewers need a paid plan for private repos; add them there
     # if the organisation upgrades.
@@ -351,12 +359,60 @@ jobs:
           done
       - name: Static secret scan of the release APKs (gitleaks + trivy + deny-list, tool/apk_secret_scan.sh)
         run: SCAN_DIR="$RUNNER_TEMP/apk-scan-prod" tool/apk_secret_scan.sh build/app/outputs/flutter-apk/app-*-prod-release.apk
+      - name: Play AAB (prod flavor, PK_DISTRIBUTION=play, versionCode 10000 + run number, production key)
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/prod.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${GRADLE_OPTS_RELEASE:-}" ]; then export GRADLE_OPTS="$GRADLE_OPTS_RELEASE"; fi
+          export BUILD_LOG_KEEP="$RUNNER_TEMP/build-release-play.log"
+          # Split APKs of this run: 1000/2000/4000 + run number (Flutter --split-per-abi). Play must stay above them.
+          code=$((10000 + GITHUB_RUN_NUMBER))
+          echo "PLAY_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          tool/build_with_retry.sh flutter build appbundle --release --flavor prod \
+            --dart-define-from-file=config/prod.json --dart-define=PK_DISTRIBUTION=play \
+            --build-number="$code" \
+            --obfuscate --split-debug-info=build/symbols-play
+          ls -l build/app/outputs/bundle/prodRelease/
+      - name: Verify the AAB is signed with the production certificate (keytool -printcert -jarfile)
+        run: |
+          aab=build/app/outputs/bundle/prodRelease/app-prod-release.aab
+          have="$(keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | head -1)"
+          echo "AAB certificate SHA-256: $have"
+          test "$have" = "$PROD_CERT_SHA256" || { echo "::error::$aab is not signed with the production certificate"; exit 1; }
+          {
+            echo "### Google Play AAB"
+            echo "versionCode: \`$PLAY_VERSION_CODE\` (split APKs of this run: 1000/2000/4000 + $GITHUB_RUN_NUMBER)"
+            echo "Upload by hand in Play Console (docs/proyekkas/runbooks/rilis-play.md)."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Static secret scan of the Play AAB (same gate as the APKs)
+        run: SCAN_DIR="$RUNNER_TEMP/aab-scan-prod" tool/apk_secret_scan.sh build/app/outputs/bundle/prodRelease/app-prod-release.aab
+      - name: Upload the Play build log (failure diagnostics, 3 days)
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        continue-on-error: true # kuota storage artifact (Free 500 MB) penuh tidak boleh menggagalkan build/rilis; APK prod tetap di GitHub Release
+        with:
+          name: build-release-play-log
+          path: ${{ runner.temp }}/build-release-play.log
+          retention-days: 3
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        continue-on-error: true # kuota storage artifact (Free 500 MB) penuh tidak boleh menggagalkan build/rilis; AAB tetap di GitHub Release
+        with:
+          name: proyekkas-prod-play-aab
+          path: |
+            apps/mobile/build/app/outputs/bundle/prodRelease/app-prod-release.aab
+            apps/mobile/build/symbols-play/
+          retention-days: 90
+          if-no-files-found: error
       - name: Simpan simbol obfuscation di cache runner self-hosted (cadangan bila kuota artifact penuh)
         if: runner.environment == 'self-hosted'
         working-directory: apps/mobile
         run: |
           dest="/cache/release-symbols/${GITHUB_REF_NAME}"
-          mkdir -p "$dest" && cp -a build/symbols/. "$dest/" && echo "::notice::simbol tersimpan di runner: ${dest} (host /srv/ci/cache/release-symbols)"
+          mkdir -p "$dest/play" && cp -a build/symbols/. "$dest/" && cp -a build/symbols-play/. "$dest/play/" && echo "::notice::simbol tersimpan di runner: ${dest} (host /srv/ci/cache/release-symbols)"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         continue-on-error: true # kuota storage artifact (Free 500 MB) penuh tidak boleh menggagalkan build/rilis; APK prod tetap di GitHub Release
         with:
@@ -376,12 +432,15 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             cp "build/app/outputs/flutter-apk/app-${abi}-prod-release.apk" "$out/ProyekKas-${v}-${abi}.apk"
           done
-          (cd "$out" && sha256sum ./*.apk | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cp build/app/outputs/bundle/prodRelease/app-prod-release.aab "$out/ProyekKas-${v}-play.aab"
+          (cd "$out" && sha256sum ./*.apk ./*.aab | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt)
           {
             cat "../../docs/release-notes/apk/${v}.md"
             echo
             echo "---"
             echo "HP Android biasa: pakai **ProyekKas-${v}-arm64-v8a.apk** (sama dengan https://drms-kas.bimacreative.tech/unduh setelah diterbitkan)."
+            echo
+            echo "Google Play: **ProyekKas-${v}-play.aab** (versionCode ${PLAY_VERSION_CODE}) hanya untuk diupload di Play Console, tidak bisa dipasang langsung."
             echo
             echo "Sertifikat penandatangan (SHA-256): \`${PROD_CERT_SHA256}\`"
             echo

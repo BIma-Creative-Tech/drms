@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**APK 0.17.0 — Google Play build (APK-only, works with server 0.24.0)** (branch `feat/d2912-play-release`, pubspec
+`0.17.0+1`, release notes `docs/release-notes/apk/0.17.0.md`; user 2026-12-29: publish on Google Play from a personal
+Play Console account): no server change, no migration, no API change.
+
+### Added
+
+- **CI: Play AAB on every `mobile-v*` tag.** Job `release-prod` also runs `flutter build appbundle --flavor prod`
+  with `PK_DISTRIBUTION=play` and versionCode `10000 + run number` (the split APKs are 1000/2000/4000 + run number, so
+  sideloaded phones move to Play without an uninstall and the offline queue survives). Signed with the production key
+  (registered once as the Play app signing key via PEPK); the certificate is checked with `keytool -printcert`, the
+  AAB goes through the same secret scan as the APKs, and it is uploaded as artifact `proyekkas-prod-play-aab` and as
+  GitHub Release asset `ProyekKas-X.Y.Z-play.aab`. Runbook `docs/proyekkas/runbooks/rilis-play.md` (account setup,
+  PEPK, App content, Data safety draft, closed test 12 testers × 14 days).
+- **APK: Google Play build mode** (`PK_DISTRIBUTION=play`, `AppEnv.isPlayBuild`). The "Perbarui aplikasi" screen and
+  the "Versi baru tersedia" sheet show "Buka Google Play" (store listing via the existing https browser channel)
+  instead of the APK download link and copy button (Play Device and Network Abuse policy: no self-update outside
+  Play). The /unduh APKs keep the download link.
+
+- **APK: RR Teams launcher icon** (the APK still had the Flutter default logo, a Google trademark that Play review
+  can reject): the web brand mark (`PublicBrand.tsx`: blue tile, white D, orange dot) as adaptive icon
+  (`mipmap-anydpi-v26`, vector foreground + monochrome) and legacy PNGs; Play assets (512 px icon, 1024×500 feature
+  graphic) and the Play Console answers in `docs/proyekkas/play/`.
+
+### Removed
+
+- **APK: unused permissions `RECORD_AUDIO` and `READ_EXTERNAL_STORAGE`** merged in by plugins (`tools:node="remove"`).
+  The receipt camera is photo-only (`enableAudio: false`); gallery and document picks use the system pickers and
+  report downloads use MediaStore, none of which needs a storage permission.
+
 **Web dependency security bumps (next web release; no code change)** (branch `fix/d0712-dompurify-audit`):
 
 ### Security

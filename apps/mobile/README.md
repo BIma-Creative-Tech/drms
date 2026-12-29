@@ -224,3 +224,7 @@ One-time setup (custodian 1 = client, custodian 2 = vendor; do it together, offl
    `https://drms-kas.bimacreative.tech/unduh` / stable file URL `…/unduh/proyekkas.apk`, verify with `curl -I`, then
    Pengaturan → **Versi APK terbaru** = X.Y.Z (and once: **URL unduh APK** = the stable file URL, so the app's update
    screen links there). Steps: `docs/proyekkas/runbooks/rilis-apk.md`.
+7. Google Play (from 0.17.0, user 2026-12-29): the same job also builds `ProyekKas-X.Y.Z-play.aab` (prod flavor,
+   `--dart-define=PK_DISTRIBUTION=play`, versionCode `10000 + run number`, production key = Play app signing key via
+   PEPK). The Play build never shows the APK download link; its update screens open the Play listing
+   (`AppEnv.isPlayBuild`). Upload by hand in Play Console: `docs/proyekkas/runbooks/rilis-play.md`.

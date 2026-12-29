@@ -10,6 +10,19 @@ enum LoginMode {
   static LoginMode parse(String raw) => raw.trim().toLowerCase() == 'password' ? password : browser;
 }
 
+/// How this build is installed (`PK_DISTRIBUTION`, user 2026-12-29 Google Play).
+enum Distribution {
+  /// APK from /unduh (sideload): the update screens show the download link.
+  sideload,
+
+  /// AAB on Google Play: updates come from Play only (Device and Network Abuse policy: an app from Play may not
+  /// update itself any other way), so the APK download link is never shown.
+  play;
+
+  /// Unknown or empty values fall back to [sideload] (the existing behaviour).
+  static Distribution parse(String raw) => raw.trim().toLowerCase() == 'play' ? play : sideload;
+}
+
 /// Build-time configuration injected with `--dart-define-from-file=config/<flavor>.json`
 /// (no secrets: URLs and the public OIDC client id only — ADR 0003, no client secret in the APK).
 class AppEnv {
@@ -21,6 +34,7 @@ class AppEnv {
     required this.oidcRedirectUri,
     required this.pushEnabled,
     this.loginMode = LoginMode.browser,
+    this.distribution = Distribution.sideload,
   });
 
   factory AppEnv.fromEnvironment() => AppEnv(
@@ -42,6 +56,8 @@ class AppEnv {
     pushEnabled: const bool.fromEnvironment('PK_PUSH_ENABLED'),
     // `password` only for staging (ADR 0012); prod stays `browser` until the F6 decision.
     loginMode: LoginMode.parse(const String.fromEnvironment('PK_LOGIN_MODE', defaultValue: 'browser')),
+    // `play` only for the AAB uploaded to Google Play (mobile.yml release-prod); the /unduh APKs stay `sideload`.
+    distribution: Distribution.parse(const String.fromEnvironment('PK_DISTRIBUTION', defaultValue: 'sideload')),
   );
 
   final String flavor;
@@ -51,8 +67,14 @@ class AppEnv {
   final String oidcRedirectUri;
   final bool pushEnabled;
   final LoginMode loginMode;
+  final Distribution distribution;
 
   bool get usesPasswordLogin => loginMode == LoginMode.password;
+
+  bool get isPlayBuild => distribution == Distribution.play;
+
+  /// Store listing of the app; on a phone with Google Play the Play Store app takes this https link.
+  static const playStoreUrl = 'https://play.google.com/store/apps/details?id=id.co.drms.proyekkas';
 
   /// Fallback redirect when the HTTPS App Link cannot be verified (e.g. build not signed with the key
   /// listed in /.well-known/assetlinks.json): private-use reverse-domain scheme (flutter_appauth README,

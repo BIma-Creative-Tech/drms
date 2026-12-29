@@ -152,6 +152,18 @@ class AppLocalizationsId extends AppLocalizations {
       'Pasang APK versi baru di atas aplikasi ini, tanpa menghapusnya. Data dan login tetap tersimpan.';
 
   @override
+  String get updatePlayHint => 'Perbarui RR Teams lewat Google Play Store.';
+
+  @override
+  String get updatePlayOpen => 'Buka Google Play';
+
+  @override
+  String get updatePlayOpenFailed => 'Google Play tidak bisa dibuka. Buka aplikasi Play Store, lalu cari \"RR Teams\".';
+
+  @override
+  String get updatePlayHowTo => 'Pembaruan dipasang dari Google Play. Data dan login tetap tersimpan.';
+
+  @override
   String releaseNotesTitle(String version) {
     return 'Yang baru di versi $version';
   }

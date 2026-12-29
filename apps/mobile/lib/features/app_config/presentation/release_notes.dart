@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/config/app_env.dart';
+import '../../../core/platform/browser.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/pk_ui.dart';
 import '../domain/app_config.dart';
@@ -56,13 +60,15 @@ class ReleaseNotesList extends StatelessWidget {
 }
 
 /// Download link as on the blocking update screen (no browser package: the link is shown + copyable), or
-/// "hubungi admin" when the server has no download URL.
-class UpdateDownloadLink extends StatelessWidget {
+/// "hubungi admin" when the server has no download URL. A Google Play build ([AppEnv.isPlayBuild]) never shows the
+/// APK link (Device and Network Abuse policy): it offers "Buka Google Play" instead.
+class UpdateDownloadLink extends ConsumerWidget {
   const UpdateDownloadLink({super.key, required this.url});
   final String? url;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(appEnvProvider).isPlayBuild) return const PlayStoreUpdateLink();
     final t = AppLocalizations.of(context);
     final url = this.url;
     if (url == null) return Text(t.updateContactAdmin, textAlign: TextAlign.center);
@@ -100,6 +106,56 @@ class UpdateDownloadLink extends StatelessWidget {
   }
 }
 
+/// Google Play build: "Buka Google Play" opens the store listing (the Play Store app takes the https link).
+class PlayStoreUpdateLink extends ConsumerStatefulWidget {
+  const PlayStoreUpdateLink({super.key});
+
+  @override
+  ConsumerState<PlayStoreUpdateLink> createState() => _PlayStoreUpdateLinkState();
+}
+
+class _PlayStoreUpdateLinkState extends ConsumerState<PlayStoreUpdateLink> {
+  bool _failed = false;
+
+  Future<void> _open() async {
+    final ok = await ref.read(browserProvider).open(AppEnv.playStoreUrl);
+    if (mounted) setState(() => _failed = !ok);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('update-play'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          t.updatePlayHint,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          key: const Key('update-open-play'),
+          onPressed: _open,
+          icon: const Icon(Icons.shop_outlined),
+          label: Text(t.updatePlayOpen),
+        ),
+        if (_failed) ...[
+          const SizedBox(height: 8),
+          Text(
+            t.updatePlayOpenFailed,
+            key: const Key('update-play-failed'),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// Home banner → this sheet: latest version, its release notes (when the server sends them) and the link.
 Future<void> showUpdateAvailableSheet(BuildContext context, AppConfig cfg) => showModalBottomSheet<void>(
   context: context,
@@ -109,12 +165,12 @@ Future<void> showUpdateAvailableSheet(BuildContext context, AppConfig cfg) => sh
   builder: (_) => UpdateAvailableSheet(cfg: cfg),
 );
 
-class UpdateAvailableSheet extends StatelessWidget {
+class UpdateAvailableSheet extends ConsumerWidget {
   const UpdateAvailableSheet({super.key, required this.cfg});
   final AppConfig cfg;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final t = AppLocalizations.of(context);
     final latest = cfg.latestAppVersion ?? '?';
     return SingleChildScrollView(
@@ -138,7 +194,10 @@ class UpdateAvailableSheet extends StatelessWidget {
             ),
             const SizedBox(height: 16),
           ],
-          Text(t.updateHowTo, style: Theme.of(context).textTheme.bodyMedium),
+          Text(
+            ref.watch(appEnvProvider).isPlayBuild ? t.updatePlayHowTo : t.updateHowTo,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
           const SizedBox(height: 16),
           UpdateDownloadLink(url: cfg.appDownloadUrl),
         ],

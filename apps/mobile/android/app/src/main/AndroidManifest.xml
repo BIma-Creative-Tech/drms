@@ -19,6 +19,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE" tools:node="remove" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
+    <!--
+      Google Play (user 2026-12-29): permissions merged in by plugins but never used are removed, so the Play
+      listing and Data safety do not have to declare them. RECORD_AUDIO comes with the camera plugin; the receipt
+      camera is photo-only (CameraController enableAudio: false). READ_EXTERNAL_STORAGE: gallery picks use the
+      system photo picker / document picker and report downloads use MediaStore, none needs a storage permission.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!--

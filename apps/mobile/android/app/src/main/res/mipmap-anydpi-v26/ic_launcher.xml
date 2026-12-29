@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RR Teams launcher icon (user 2026-12-29, Google Play): the web brand mark (apps/web PublicBrand.tsx) instead of
+     the Flutter default. Legacy PNGs in mipmap-*dpi for API < 26. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

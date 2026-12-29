@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Brand mark from apps/web PublicBrand.tsx (24-unit viewBox) scaled ×3 into the 108 dp adaptive canvas; all
+     content stays inside the 66 dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="18"
+        android:translateY="18"
+        android:scaleX="3"
+        android:scaleY="3">
+        <path
+            android:pathData="M8,6.5h3.6a5.5,5.5 0,0 1,0 11H8z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="2.2"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M17.5,15.5a2,2 0,1 1,0 4a2,2 0,1 1,0 -4z"
+            android:fillColor="#EA580C" />
+    </group>
+</vector>
