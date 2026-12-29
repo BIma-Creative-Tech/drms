@@ -24,6 +24,11 @@ Play Console account): no server change, no migration, no API change.
   instead of the APK download link and copy button (Play Device and Network Abuse policy: no self-update outside
   Play). The /unduh APKs keep the download link.
 
+- **APK: RR Teams launcher icon** (the APK still had the Flutter default logo, a Google trademark that Play review
+  can reject): the web brand mark (`PublicBrand.tsx`: blue tile, white D, orange dot) as adaptive icon
+  (`mipmap-anydpi-v26`, vector foreground + monochrome) and legacy PNGs; Play assets (512 px icon, 1024×500 feature
+  graphic) and the Play Console answers in `docs/proyekkas/play/`.
+
 ### Removed
 
 - **APK: unused permissions `RECORD_AUDIO` and `READ_EXTERNAL_STORAGE`** merged in by plugins (`tools:node="remove"`).

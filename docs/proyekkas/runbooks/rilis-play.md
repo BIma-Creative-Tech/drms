@@ -58,6 +58,9 @@ baru.
 
 ## C. Isi App content (sekali, sebelum review pertama)
 
+Teks siap salin untuk Store listing, App content, Data safety, dan catatan rilis ada di
+[`../play/isian-play-console.md`](../play/isian-play-console.md), beserta ikon 512 px dan feature graphic.
+
 | Bagian | Isi |
 |---|---|
 | Privacy policy | `https://drms-kas.bimacreative.tech/privasi` |
