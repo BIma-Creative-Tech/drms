@@ -6,3 +6,8 @@ useDefault = true
 [[allowlists]]
 description = "flutter_secure_storage 11.2.0 SharedPreferences key NAMES (base64 of 'This is the key for a secure storage AES Key'), e.g. StorageCipherImplementationGCM.SHARED_PREFERENCES_KEY — public constants, not secrets"
 regexes = ['''VGhpcyBpcyB0aGUga2V5IGZvciBhIHNlY3VyZSBzdG9yYWdlIEFFUyBLZXkK''']
+
+[[allowlists]]
+description = "Flutter framework Dart symbol names in the Play AAB native debug symbols (BUNDLE-METADATA/com.android.tools.build.debugsymbols/<abi>/libapp.so.sym, used by Play for crash symbolication, not installed on devices): RawKeyEventDataMacOs.== / RawKeyEventDataWeb.== (operator == of flutter/services classes) match generic-api-key on the word 'Key'. Seen on mobile-v0.17.0 run 52483727476, 6 findings, all these two."
+regexTarget = "match"
+regexes = ['''RawKeyEventData(MacOs|Web)\.==''']
