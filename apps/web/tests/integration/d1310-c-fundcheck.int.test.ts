@@ -13,7 +13,7 @@ import { api, makeFlowUser, makeWorld, png, sysCreate, upload, type FlowUser } f
  * ADR 0029 (DRMS 13/10 Phase C) "Cek dana di persetujuan Owner + Pinjaman antar-PT" through the real API + DB guards,
  * with the owner's answers of 2026-10-14 ("setuju" on every default). Three fresh fictional PTs: L (lender, Rp 500 jt),
  * M (borrower: bank Rp 100 jt + a legacy SITE-flagged petty-cash account Rp 0 that COUNTS since DRMS 24/10), N (no designated receiving
- * account). One Owner (pk-principal in L, M and N; also Finance in L for the G1 case).
+ * account). One Owner (pk-principal in L, M and N; also Finance in L: executes his own instruction, ADR 0034).
  *  0. switch OFF (default): today's behaviour — the Owner approves beyond the funds; the panel is information only
  *  1. switch ON: group admin only, reason required, audited
  *  2. the block: 409 FUND_INSUFFICIENT with the figures, request stays at the Owner step, audit row, panel, inbox
@@ -22,10 +22,10 @@ import { api, makeFlowUser, makeWorld, png, sysCreate, upload, type FlowUser } f
  *  4. concurrency: two approvals racing on the same money → exactly one passes
  *  5. the Owner's own request: checked at submit, stays Draft
  *  6. a rule without an Owner level: the final (Direktur) approval is checked, the Owner notified
- *  7. loans: instruct (Owner only, lender list, 400 / 409 refusals), disburse (G1, closed periods both sides, KK + KM +
+ *  7. loans: instruct (Owner, ADR 0034: or Finance of both PTs; lender list, 400 / 409 refusals), disburse (closed periods both sides, KK + KM +
  *     link), the Owner approves AGAIN (no automatic approval), repay (partial, > outstanding, fund check, void),
  *     disbursement void (LOAN_HAS_REPAYMENTS, borrower shortfall confirmation), cancel, overdue reminder, report, Kas
- *  8. DB guards (loan tables, G1, frozen content, backstop trigger) and the switch back OFF.
+ *  8. DB guards (loan tables, frozen content, backstop trigger) and the switch back OFF.
  * L, M, N are deactivated in afterAll (every other test file assumes the single-company default).
  */
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }))
@@ -95,7 +95,7 @@ beforeAll(async () => {
   ownerEmp = await sysCreate('employees', { company: M, code: 'FC-OWN', name: 'FC Owner Grup' })
   staffM = await makeFlowUser(['pk-staff'], 'fc-staff-m', staffEmp, { company: M })
   owner = await makeFlowUser(['pk-principal'], 'fc-owner', ownerEmp, { company: M })
-  await addMembership(owner.id, L, ['pk-principal', 'pk-finance'], null) // the Owner also holds Finance in L (G1 case)
+  await addMembership(owner.id, L, ['pk-principal', 'pk-finance'], null) // the Owner also holds Finance in L
   await addMembership(owner.id, N, ['pk-principal'], null)
   financeL = await makeFlowUser(['pk-finance'], 'fc-finance-l', null, { company: L })
   financeM = await makeFlowUser(['pk-finance'], 'fc-finance-m', null, { company: M })
@@ -370,8 +370,8 @@ describe('7a. "Perintahkan pinjaman antar-PT" (Owner)', () => {
     expect(loanNo).toBe(`PJA/${codeL}/${yymm}/0001`)
     expect(r).toMatchObject({ status: 'instructed', statusLabel: 'Menunggu pencairan', amount: 120 * JT, outstanding: 0, lender: { id: L }, borrower: { id: M }, side: 'both' })
     expect(r.requests.map((x: { id: number }) => x.id)).toEqual([r1])
-    expect(r.allowedActions).toEqual(['cancel']) // the Owner is Finance of L too — never the disbursement of his own instruction (G1)
-    expect(r.disburseBlockedByG1).toBe(true)
+    expect(r.allowedActions).toEqual(['cancel', 'disburse']) // the Owner is Finance of L too — ADR 0034: his own instruction as well
+    expect(r.disburseBlockedByG1).toBe(false)
     expect((await figures(L)).commitments).toBe(120 * JT)
     expect((await notes('icloan.instructed', loanId)).map((x) => x.u)).toEqual(expect.arrayContaining([financeL.id, financeM.id, direkturM.id]))
     expect((await api('GET', `${IC}/${loanId}`, outsider)).status).toBe(404)
@@ -379,7 +379,7 @@ describe('7a. "Perintahkan pinjaman antar-PT" (Owner)', () => {
     expect(fl.allowedActions).toEqual(['disburse'])
     // the detail carries the queue item's `destination` for the queue item's readers (Finance of the lender, instructed)
     expect(fl.destination).toMatchObject({ accountHolder: 'PT Contoh Peminjam Dana', accountNoMasked: expect.stringMatching(/^••••\d{4}$/) })
-    expect(r.destination).toEqual(fl.destination) // the Owner also holds Finance in L (the G1 creator sees the queue item too)
+    expect(r.destination).toEqual(fl.destination) // the Owner also holds Finance in L (sees the queue item too)
     expect((await ok(api('GET', `${IC}/${loanId}`, financeM))).destination).toBeNull() // borrower side: not a queue reader
     expect((await ok(api('GET', `${IC}/${loanId}`, direkturM))).destination).toBeNull()
     expect(fl.requests[0]).toMatchObject({ id: r1, title: null }) // lender side: the number only
@@ -390,18 +390,17 @@ describe('7a. "Perintahkan pinjaman antar-PT" (Owner)', () => {
     expect(q.count).toBeGreaterThanOrEqual(1)
     expect(q.items.find((i: { id: number }) => i.id === loanId)).toMatchObject({ canDisburse: true, destination: { accountHolder: 'PT Contoh Peminjam Dana' } })
     expect(q.items.find((i: { id: number }) => i.id === loanId).destination).toEqual(fl.destination) // same helper, same masking
-    expect((await ok(api('GET', `${IC}/queue`, owner))).items.find((i: { id: number }) => i.id === loanId)).toMatchObject({ canDisburse: false })
+    expect((await ok(api('GET', `${IC}/queue`, owner))).items.find((i: { id: number }) => i.id === loanId)).toMatchObject({ canDisburse: true })
   })
 })
 
 describe('7b. disbursement (Finance of the lender)', () => {
   const disburseBody = async (user: FlowUser) => ({ cashAccountId: accL, bankRef: `FC-${randomUUID().slice(0, 6)}`, proofMediaId: await proof(user), transferAt: nowAt() })
 
-  it('G1: the instruction\'s creator (also Finance of L) → 403 + access_denied; Finance of the borrower → 403', async () => {
-    const r = await api('POST', `${IC}/${loanId}/disburse`, owner, await disburseBody(owner), key())
+  it('Finance of the borrower → 403 + access_denied', async () => {
+    const r = await api('POST', `${IC}/${loanId}/disburse`, financeM, await disburseBody(financeM), key())
     expect(r.status).toBe(403)
-    expect((await sqlAs('app', "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'access_denied' AND doc_type = 'intercompany_loan' AND field = 'disburse' AND user_id = $1", [owner.id])).rows[0].n).toBeGreaterThan(0)
-    expect((await api('POST', `${IC}/${loanId}/disburse`, financeM, await disburseBody(financeM), key())).status).toBe(403)
+    expect((await sqlAs('app', "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'access_denied' AND doc_type = 'intercompany_loan' AND field = 'disburse' AND user_id = $1", [financeM.id])).rows[0].n).toBeGreaterThan(0)
   })
 
   it('closed periods: borrower → 409 INTERCOMPANY_PERIOD_CLOSED, lender → 409 "Periode … sudah ditutup"; nothing written', async () => {
@@ -533,7 +532,7 @@ describe('7d. void of the disbursement (Finance of the lender) and cancel (Owner
     expect(await figures(L)).toMatchObject({ balance: 500 * JT, commitments: 120 * JT })
   })
 
-  it('cancel: Owner only, reason, while waiting; the reservation is released', async () => {
+  it('cancel: Owner / Finance of both PTs only, reason, while waiting; the reservation is released', async () => {
     expect((await api('POST', `${IC}/${loanId}/cancel`, financeL, { reason: 'tidak perlu' }, key())).status).toBe(403)
     const c = await ok(api('POST', `${IC}/${loanId}/cancel`, owner, { reason: 'pengajuan dibiayai dari setoran' }, key()))
     expect(c).toMatchObject({ status: 'cancelled', cancelReason: 'pengajuan dibiayai dari setoran', destination: null })
@@ -547,10 +546,11 @@ describe('7e. overdue reminder (daily, borrower PT) + the DB guards', () => {
   it('a loan due today and disbursed is "Terlambat" tomorrow: Owner, Finance + Direktur of M, Finance of L reminded once a day', async () => {
     const r = await ok(api('POST', IC, owner, { borrowerCompanyId: M, lenderCompanyId: L, amount: 5 * JT, reason: 'Pinjaman jatuh tempo hari ini', dueDate: ptToday() }, key()), 201)
     loan2 = r.id
-    // G1 in the DB: the creator (Finance of L too) cannot be the executor even by SQL
+    // DB: only Finance of the lender executes, even by SQL
     const mvSql = "INSERT INTO intercompany_loan_transfers (loan_id, kind, from_company_id, to_company_id, from_cash_account_id, to_cash_account_id, amount, transfer_date, bank_ref, executed_by_id) VALUES ($1, 'disbursement', $2, $3, $4, $5, $6, $7, 'x', $8)"
-    expect((await sqlError('app', mvSql, [loan2, L, M, accL, accM, 5 * JT, ptToday(), owner.id]))?.code).toBe('42501')
-    await ok(api('POST', `${IC}/${loan2}/disburse`, financeL, { cashAccountId: accL, bankRef: 'FC-OD', proofMediaId: await proof(financeL), transferAt: nowAt() }, key()))
+    expect((await sqlError('app', mvSql, [loan2, L, M, accL, accM, 5 * JT, ptToday(), financeM.id]))?.code).toBe('42501')
+    // ADR 0034: the instruction's creator (Finance of L too) executes it himself
+    await ok(api('POST', `${IC}/${loan2}/disburse`, owner, { cashAccountId: accL, bankRef: 'FC-OD', proofMediaId: await proof(owner), transferAt: nowAt() }, key()))
     const tomorrow = new Date(Date.now() + 26 * 3600_000)
     await runDailyReminders(await getTestPayload(), { now: tomorrow, force: true, companyId: M })
     await runDailyReminders(await getTestPayload(), { now: tomorrow, force: true, companyId: M }) // same day: not again
@@ -560,7 +560,18 @@ describe('7e. overdue reminder (daily, borrower PT) + the DB guards', () => {
     expect(od.find((x) => x.u === financeM.id)!.c).toBe(M)
   })
 
-  it('loan tables: Owner-only insert, frozen content, no DELETE, sides of a link checked', async () => {
+  it('ADR 0034: Finance holding the role in both PTs instructs and cancels an inter-PT loan', async () => {
+    const both = await makeFlowUser(['pk-finance'], 'fc-finance-both', null, { company: M })
+    await addMembership(both.id, L, ['pk-finance'], null)
+    expect((await ok(api('GET', `${IC}/lenders?borrower=${M}`, both))).lenders.map((x: { company: { id: number } }) => x.company.id)).toEqual([L])
+    const r = await ok(api('POST', IC, both, { borrowerCompanyId: M, lenderCompanyId: L, amount: 1 * JT, reason: 'Instruksi Finance dua PT' }, key()), 201)
+    expect(r).toMatchObject({ status: 'instructed', allowedActions: ['cancel', 'disburse'], disburseBlockedByG1: false })
+    expect((await notes('icloan.instructed', r.id)).map((x) => x.u)).toEqual(expect.arrayContaining([financeL.id, financeM.id]))
+    expect((await api('POST', IC, both, { borrowerCompanyId: M, lenderCompanyId: N, amount: 1 * JT, reason: 'bukan Finance di N' }, key())).status).toBe(403)
+    expect((await ok(api('POST', `${IC}/${r.id}/cancel`, both, { reason: 'uji selesai' }, key()))).status).toBe('cancelled')
+  })
+
+  it('loan tables: insert by Owner / Finance of both PTs only, frozen content, no DELETE, sides of a link checked', async () => {
     expect(
       (await sqlError('app', "INSERT INTO intercompany_loans (doc_no, lender_company_id, borrower_company_id, amount, instruction_date, due_date, reason, created_by_id) VALUES ('PJA/X/1', $1, $2, 1000, '2026-10-15', '2026-11-15', 'uji guard', $3)", [L, M, financeL.id]))?.code,
     ).toBe('42501')

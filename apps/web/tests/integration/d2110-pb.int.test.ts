@@ -84,13 +84,6 @@ beforeAll(async () => {
   principal = await makeFlowUser(['pk-principal'], 'pb-principal', null)
 })
 
-/** 2026-10-24 (#12): Direktur → Owner approve a repayment request (then it waits in Antrian Transfer). */
-async function approveRepayment(loan: number, rid: number): Promise<void> {
-  for (const u of [w.users.owner, principal]) {
-    const r = await api('POST', `${L}/${loan}/repayments/${rid}/approve`, u, {}, key())
-    expect(r.status, JSON.stringify(r.body)).toBe(200)
-  }
-}
 const tags = async (loan: number, rid: number | null) =>
   (await sqlAs('app', `SELECT direction::text AS d, project_id::int AS p FROM cash_entries WHERE project_loan_id = $1 AND status = 'posted' AND ${rid === null ? 'project_loan_repayment_id IS NULL' : 'project_loan_repayment_id = $2'} ORDER BY direction`, rid === null ? [loan] : [loan, rid])).rows.map((x) => ({ d: x.d as string, p: x.p === null ? null : Number(x.p) }))
 
@@ -188,15 +181,14 @@ describe('2. paid from another account → automatic inter-project loan (DRMS 21
     expect(r.status, JSON.stringify(r.body)).toBe(409)
   })
 
-  it('repayment request (2026-10-24 #12: borrower PM or Finance) → Direktur → Owner → executed: KK on A, KM on B; void reverses; transfer void refused meanwhile', async () => {
+  it('repayment request (2026-10-24 #12: borrower PM or Finance; ADR 0034: a transfer order at once) → executed: KK on A, KM on B; void reverses; transfer void refused meanwhile', async () => {
     const req1 = await api('POST', `${L}/${loan}/repayments`, w.users.pm, { amount: 300_000, repayDate: addDays(today(), 3) }, key())
     expect(req1.status, JSON.stringify(req1.body)).toBe(201)
     expect(req1.body).toMatchObject({ status: 'approved', outstanding: 750_000, repayableAmount: 450_000, repaymentNeedsApproval: true })
     const rid = req1.body.repayments[0].id as number
-    expect(req1.body.repayments[0]).toMatchObject({ status: 'pending_approval', approvalLevel: 1, plannedDate: addDays(today(), 3), cash: null })
+    expect(req1.body.repayments[0]).toMatchObject({ status: 'approved', approvalLevel: null, plannedDate: addDays(today(), 3), cash: null })
     // an open request blocks the transfer void (the automatic loan stays)
     expect((await api('POST', `${E}/${id}/transfers/${transferId}/void`, w.users.finance, { reason: 'salah akun' }, key())).status).toBe(409)
-    await approveRepayment(loan, rid)
     const order = (await api('GET', `${L}/transfer-orders`, w.users.finance)).body.items.find((i: { key: string }) => i.key === `repayment-${rid}`)
     expect(order).toMatchObject({ kind: 'repayment', loanId: loan, amount: 300_000, fromAccount: { id: w.cashAccount }, toAccount: { id: accB }, canExecute: true })
     const rep = await api('POST', `${L}/${loan}/repayments/${rid}/execute`, w.users.finance, {}, key())
@@ -239,32 +231,20 @@ describe('2. paid from another account → automatic inter-project loan (DRMS 21
   })
 })
 
-describe('3. manual PJ of money between two Pusat Biaya (Direktur → Owner → transfer order, 2026-10-24)', () => {
+describe('3. manual PJ of money between two Pusat Biaya (ADR 0034: a transfer order at submit)', () => {
   let loan = 0
   const body = (over: Record<string, unknown> = {}) => ({ borrowerProjectId: w.project, lenderProjectId: projectB, amount: 5_000_000, reason: 'Termin belum cair', dueDate: addDays(today(), 30), submit: true, ...over })
-  const approve = async (id: number) => {
-    for (const u of [w.users.owner, principal]) {
-      const r = await api('POST', `${L}/${id}/approve`, u, {}, key())
-      expect(r.status, JSON.stringify(r.body)).toBe(200)
-    }
-    return (await api('GET', `${L}/${id}`, w.users.finance)).body
-  }
 
-  it('the Owner\'s approval freezes the accounts → cash-backed transfer order in Antrian Transfer; nobody repays yet; Finance notified', async () => {
+  it('the submit freezes the accounts → cash-backed transfer order in Antrian Transfer; nobody repays yet; Finance notified', async () => {
     const c = await api('POST', L, w.users.pm, body(), key())
     expect(c.status, JSON.stringify(c.body)).toBe(201)
     loan = c.body.id
-    expect(c.body).toMatchObject({ cashBacked: false, lenderCashAccount: null })
-    const a = await api('POST', `${L}/${loan}/approve`, w.users.owner, {}, key())
-    expect(a.status, JSON.stringify(a.body)).toBe(200)
-    expect(a.body).toMatchObject({ status: 'pending_approval', statusLabel: 'Menunggu persetujuan Owner', cashBacked: false })
-    const o = await api('POST', `${L}/${loan}/approve`, principal, {}, key())
-    expect(o.status, JSON.stringify(o.body)).toBe(200)
-    expect(o.body).toMatchObject({
+    expect((await api('POST', `${L}/${loan}/approve`, principal, {}, key())).status).not.toBe(200) // nothing to decide
+    expect(c.body).toMatchObject({
       status: 'approved',
       cashBacked: true,
       awaitingDisbursement: true,
-      statusLabel: 'Disetujui – menunggu transfer Finance',
+      statusLabel: 'Menunggu transfer Finance',
       transferQueueHref: `/admin/antrian-transfer#pinjaman-loan-${loan}`,
       lenderCashAccount: { id: accB },
       borrowerCashAccount: { id: w.cashAccount },
@@ -296,16 +276,15 @@ describe('3. manual PJ of money between two Pusat Biaya (Direktur → Owner → 
     expect((await api('POST', `${L}/${loan}/execute`, w.users.finance, {}, key())).status).toBe(409)
     expect((await api('POST', `${L}/${loan}/disburse`, w.users.finance, {}, key())).status).toBe(409) // legacy path, same rule
     expect((await api('GET', `${L}/transfer-orders`, w.users.finance)).body.items.find((i: { key: string }) => i.key === `loan-${loan}`)).toBeUndefined()
-    // a transferred loan is settled by repayments, not cancelled
-    expect((await api('POST', `${L}/${loan}/cancel`, w.users.owner, { reason: 'batal saja' }, key())).status).toBe(409)
+    // a transferred loan is cancelled by Finance only (ADR 0034: d3012-loan-direct), else settled by repayments
+    expect((await api('POST', `${L}/${loan}/cancel`, w.users.owner, { reason: 'batal saja' }, key())).status).toBe(403)
   })
 
-  it('repayment request by Finance → Direktur → Owner → executed: KK borrower (borrower project), KM lender (lender project); Lunas', async () => {
+  it('repayment by Finance → executed: KK borrower (borrower project), KM lender (lender project); Lunas', async () => {
     const r = await api('POST', `${L}/${loan}/repayments`, w.users.finance, { amount: 5_000_000 }, key())
     expect(r.status, JSON.stringify(r.body)).toBe(201)
     expect(r.body).toMatchObject({ status: 'approved', repayableAmount: 0 })
     const rid = r.body.repayments[0].id as number
-    await approveRepayment(loan, rid)
     const x = await api('POST', `${L}/${loan}/repayments/${rid}/execute`, w.users.finance, {}, key())
     expect(x.status, JSON.stringify(x.body)).toBe(200)
     expect(x.body.status).toBe('repaid')
@@ -322,7 +301,7 @@ describe('3. manual PJ of money between two Pusat Biaya (Direktur → Owner → 
   it('goods → a claim: no transfer order, no cash, the PM records a repayment at once', async () => {
     const c = await api('POST', L, w.users.pm, body({ kind: 'barang' }), key())
     expect(c.status, JSON.stringify(c.body)).toBe(201)
-    const a = await approve(c.body.id)
+    const a = (await api('GET', `${L}/${c.body.id}`, w.users.finance)).body
     expect(a).toMatchObject({ status: 'approved', cashBacked: false, awaitingDisbursement: false, repaymentNeedsApproval: false })
     expect(a.allowedActions).not.toContain('disburse')
     const r = await api('POST', `${L}/${c.body.id}/repayments`, w.users.pm, { amount: 1_000_000 }, key())
@@ -334,7 +313,7 @@ describe('3. manual PJ of money between two Pusat Biaya (Direktur → Owner → 
   it('one shared Pusat Biaya (w.project ↔ w.otherProject): still cash-backed — the KK / KM pair on that account, tagged with each project', async () => {
     const c = await api('POST', L, w.users.pm, body({ lenderProjectId: w.otherProject, amount: 2_000_000 }), key())
     expect(c.status, JSON.stringify(c.body)).toBe(201)
-    const a = await approve(c.body.id)
+    const a = (await api('GET', `${L}/${c.body.id}`, w.users.finance)).body
     expect(a).toMatchObject({ cashBacked: true, awaitingDisbursement: true, lenderCashAccount: { id: w.cashAccount }, borrowerCashAccount: { id: w.cashAccount } })
     const a0 = await balance(w.cashAccount)
     const d = await api('POST', `${L}/${c.body.id}/execute`, w.users.finance, {}, key())

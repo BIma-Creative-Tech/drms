@@ -1,13 +1,13 @@
 import { sql } from '@payloadcms/db-postgres'
 import { APIError, type Payload, type PayloadRequest, type TypedUser, type Where } from 'payload'
 
-import { companiesWithRole, hasExactRole, hasRole, hasRoleAny, mappedCompanies, relId, userId, userRoles } from '@/access/roles'
+import { companiesWithRole, hasExactRole, hasRole, hasRoleAny, isRole, mappedCompanies, relId, userId, userRoles } from '@/access/roles'
 import { writeAudit, writeAuditDetached } from '@/audit/writer'
 import { contextCompanyId, displayNames, membersWithRole } from '@/domain/companies'
 import { signDecision, signerColumns, type DecisionSigner } from '@/domain/direktur-signature'
 import { today } from '@/domain/expense/common'
 import { claimMedia } from '@/domain/expense/receipts'
-import { auditFundInsufficient, lockFunds, pbFigures } from '@/domain/fundcheck/service'
+import { auditFundInsufficient, fundCheckEnabled, lockFunds, pbFigures } from '@/domain/fundcheck/service'
 import { FUND_INSUFFICIENT } from '@/domain/fundcheck/rules'
 import { notificationTemplate, pushEnabled } from '@/domain/notifications'
 import { parseBusinessDate } from '@/domain/numbering'
@@ -23,7 +23,6 @@ import {
   addDays,
   AUTO_LOAN_DUE_DAYS,
   daysOverdue,
-  decisionPools,
   executeDateError,
   isCashBacked,
   DIREKTUR_SELF_NOTE,
@@ -49,6 +48,7 @@ import {
   reservedOf,
   SAME_PM_NOTE,
   statusForRepaid,
+  submitterShort,
   type LoanAction,
   type LoanActorContext,
   type LoanApprovalLevel,
@@ -83,6 +83,12 @@ import { closedProjectMessage, isClosedProjectStatus } from '@/domain/projects/s
  * the borrower project. A repayment of a cash-backed loan is a REQUEST with the same path (`submitRepayment` →
  * `decideRepayment` → `executeRepayment`: KK borrower / KM lender); a claim's repayment is recorded at once as before.
  * Finance may execute an order it submitted itself (no Finance self-guard on loans; audited `selfExecuted`).
+ * ADR 0034 (user 2026-12-30): NO approval for inter-project loans and their repayments. The borrower PM, Finance or Admin
+ * files; `submitLoan` / `submitRepayment` make the document `approved` at once (level 0, decided by its submitter, no
+ * decision row, audited) → Finance's "Antrian Transfer": execute, or cancel with a reason. The lender account's dana bebas
+ * is checked under the PT fund lock at submit and at the transfer (PTs with the fund check on). Finance may also cancel a
+ * TRANSFERRED loan (KK / KM reversed) while nothing is repaid and the borrower account still holds the money. Direktur
+ * and Owner are notified. `decide` / `decideRepayment` remain for rows submitted before the change.
  */
 
 export class LoanError extends APIError {
@@ -303,6 +309,7 @@ export async function actorContext(req: PayloadRequest, doc: LoanDoc, repayments
   const isDirektur = hasRole(req, 'pk-owner', company)
   const rows = repayments ?? (repaid(doc) > 0 || doc.cashBacked === true ? await repaymentsOf(req, doc.id) : [])
   const posted = rows.some((r) => r.status === 'posted')
+  const reserved = reservedOf(rows)
   // 2026-10-24 (#10): the level the loan waits at decides who may decide (Direktur, then Owner)
   const decides =
     doc.status === 'pending_approval' &&
@@ -313,13 +320,15 @@ export async function actorContext(req: PayloadRequest, doc: LoanDoc, repayments
     isBorrowerPm: await isBorrowerPm(req, borrower, company),
     isDirektur,
     isFinance: hasRole(req, 'pk-finance', company),
+    isAdmin: hasRole(req, 'pk-admin', company),
     mayDecide: decides,
     hasRepayment: posted || repaid(doc) > 0,
+    hasOpenRepayment: reserved > 0,
     cashBacked: doc.cashBacked === true,
     disbursed: Boolean(doc.disbursedAt),
     origin: doc.origin ?? 'manual',
     // #12: outstanding not yet covered by a repayment request (pending / approved, not executed)
-    repayableAmount: doc.cashBacked === true ? Math.max(0, outstandingOf(amountOf(doc), repaid(doc)) - reservedOf(rows)) : undefined,
+    repayableAmount: doc.cashBacked === true ? Math.max(0, outstandingOf(amountOf(doc), repaid(doc)) - reserved) : undefined,
   }
 }
 
@@ -340,28 +349,31 @@ async function requireAction(req: PayloadRequest, doc: LoanDoc, action: LoanActi
     if (!ctx.isFinance) fail(403, 'FORBIDDEN', 'Transfer pinjaman dieksekusi oleh Finance (Antrian Transfer).')
     if (!ctx.cashBacked) fail(409, 'STATE_CONFLICT', 'Pinjaman ini tidak menggerakkan kas (barang/material, atau project tanpa pusat biaya).')
     if (ctx.disbursed) fail(409, 'STATE_CONFLICT', 'Transfer pinjaman ini sudah dieksekusi.')
-    return fail(409, 'STATE_CONFLICT', `Transfer hanya untuk pinjaman yang sudah disetujui Owner (status: ${loanStatusLabel(doc)}).`)
+    return fail(409, 'STATE_CONFLICT', `Transfer hanya untuk pinjaman yang sudah diajukan dan belum dibatalkan (status: ${loanStatusLabel(doc)}).`)
   }
   if (action === 'repay') {
-    if (!ctx.isBorrowerPm && !ctx.isFinance) fail(403, 'FORBIDDEN', ctx.cashBacked ? 'Pengembalian diajukan oleh PM project peminjam atau Finance.' : 'Pengembalian dicatat oleh PM project peminjam atau Finance.')
+    if (!ctx.isBorrowerPm && !ctx.isFinance && !ctx.isAdmin) fail(403, 'FORBIDDEN', `Pengembalian ${ctx.cashBacked ? 'diajukan' : 'dicatat'} oleh PM project peminjam, Finance atau Admin.`)
     if (ctx.cashBacked && LOAN_REPAYABLE.includes(ctx.status)) {
       // #12: a repayment of a cash-backed loan is requested after the loan's transfer, up to what is not yet requested
       if (!ctx.disbursed) fail(409, 'STATE_CONFLICT', 'Transfer pinjaman belum dieksekusi Finance; pengembalian diajukan setelah transfer.')
-      fail(409, 'STATE_CONFLICT', 'Seluruh sisa pinjaman sudah diajukan pengembaliannya (menunggu persetujuan / transfer Finance).')
+      fail(409, 'STATE_CONFLICT', 'Seluruh sisa pinjaman sudah diajukan pengembaliannya (menunggu transfer Finance).')
     }
     return fail(409, 'STATE_CONFLICT', `Pengembalian hanya untuk pinjaman yang sudah disetujui dan belum lunas (status: ${loanStatusLabel(doc)}).`)
   }
   if (action === 'cancel') {
     if (ctx.origin === 'transfer') fail(409, 'STATE_CONFLICT', 'Pinjaman otomatis dari transfer dibatalkan lewat pembatalan (void) transfernya.')
-    if (!ctx.isCreator && !ctx.isDirektur) fail(403, 'FORBIDDEN', 'Hanya pembuat (sebelum diputuskan) atau Direktur (setelah disetujui) yang dapat membatalkan pinjaman.')
+    if (!ctx.isCreator && !ctx.isFinance && !ctx.isAdmin && !ctx.isDirektur) fail(403, 'FORBIDDEN', 'Pinjaman dibatalkan oleh pembuatnya, Finance, Admin, Direktur atau Owner.')
     if (ctx.status === 'approved' && ctx.hasRepayment) fail(409, 'STATE_CONFLICT', 'Pinjaman yang sudah ada pengembaliannya tidak dapat dibatalkan.')
-    if (ctx.status === 'approved' && ctx.cashBacked && ctx.disbursed) fail(409, 'STATE_CONFLICT', 'Pinjaman yang sudah ditransfer tidak dapat dibatalkan; ajukan pengembaliannya.')
+    if (ctx.status === 'approved' && ctx.cashBacked && ctx.disbursed) {
+      if (!ctx.isFinance) fail(403, 'FORBIDDEN', 'Pinjaman yang sudah ditransfer hanya dapat dibatalkan Finance (kasnya dibalik), atau diselesaikan lewat pengembalian.')
+      fail(409, 'STATE_CONFLICT', 'Masih ada pengajuan pengembalian yang belum ditransfer. Batalkan atau selesaikan dulu.')
+    }
     return fail(409, 'STATE_CONFLICT', `Pinjaman tidak dapat dibatalkan pada status ${loanStatusLabel(doc)}.`)
   }
   // edit / submit
   if (!ctx.isCreator) fail(403, 'FORBIDDEN', 'Hanya pembuat yang dapat mengubah atau mengajukan pinjaman ini.')
   if (doc.status !== 'draft') fail(409, 'STATE_CONFLICT', `Aksi tidak dapat dilakukan pada status pinjaman saat ini (${loanStatusLabel(doc)}).`)
-  return fail(403, 'FORBIDDEN', 'Pinjaman diajukan oleh PM project peminjam atau Finance PT. Anda bukan lagi PM project ini atau Finance.')
+  return fail(403, 'FORBIDDEN', 'Pinjaman diajukan oleh PM project peminjam, Finance atau Admin PT. Anda bukan lagi PM project ini, Finance atau Admin.')
 }
 
 /**
@@ -434,29 +446,35 @@ export type LoanEvent =
   | 'project_loan.repayment_rejected'
   | 'project_loan.owner_instructed'
   | 'project_loan.request_ready'
+  | 'project_loan.cancelled'
+  | 'project_loan.repayment_cancelled'
 
 export const LOAN_NOTIFICATION_DEFAULTS: Record<LoanEvent, { title: string; body: string }> = {
   'project_loan.pending': { title: 'Persetujuan Direktur: {docNo}', body: 'Pinjaman antar project {docNo}: {borrower} meminjam {amount} dari {lender}. Menunggu persetujuan Anda sebagai Direktur.' },
-  'project_loan.submitted': { title: 'Project Anda dipinjam: {docNo}', body: 'Pinjaman antar project {docNo}: {borrower} meminjam {amount} dari project Anda {lender}. Direktur yang memutuskan.' },
+  'project_loan.submitted': { title: 'Project Anda dipinjam: {docNo}', body: 'Pinjaman antar project {docNo}: {borrower} meminjam {amount} dari project Anda {lender}. {next}' },
   'project_loan.approved': { title: 'Pinjaman disetujui: {docNo}', body: 'Pinjaman antar project {docNo} ({borrower} dari {lender}, {amount}) disetujui Direktur dan Owner. Jatuh tempo {dueDate}.' },
   'project_loan.rejected': { title: 'Pinjaman ditolak: {docNo}', body: 'Pinjaman antar project {docNo} ({borrower} dari {lender}) ditolak. Lihat alasan di detail pinjaman.' },
   'project_loan.repaid': { title: 'Pengembalian pinjaman: {docNo}', body: 'Pengembalian {payment} untuk pinjaman {docNo} ({borrower} ke {lender}) dicatat. Sisa pinjaman {outstanding}.' },
   'project_loan.overdue': { title: 'Pinjaman terlambat: {docNo}', body: 'Pinjaman antar project {docNo} ({borrower} dari {lender}) lewat jatuh tempo {dueDate} ({days} hari). Sisa {outstanding}.' },
   // ADR 0031
   // 2026-10-24 (#11): the approved loan is a transfer order in "Antrian Transfer"
-  'project_loan.disburse_pending': { title: 'Transfer pinjaman: {docNo}', body: 'Pinjaman antar project {docNo} ({borrower} dari {lender}, {amount}) disetujui Owner dan masuk Antrian Transfer: transfer dari {lenderAccount} ke {borrowerAccount}.' },
+  'project_loan.disburse_pending': { title: 'Transfer pinjaman: {docNo}', body: 'Pinjaman antar project {docNo} ({borrower} dari {lender}, {amount}) masuk Antrian Transfer: transfer dari {lenderAccount} ke {borrowerAccount}, atau batalkan dengan alasan.' },
   'project_loan.disbursed': { title: 'Pinjaman ditransfer: {docNo}', body: 'Pinjaman antar project {docNo} ({amount}) ditransfer: kas keluar {lenderAccount}, kas masuk {borrowerAccount}. Jatuh tempo {dueDate}.' },
   'project_loan.auto_created': { title: 'Pinjaman otomatis: {docNo}', body: 'Transfer {transferNo} untuk {borrower} dibayar dari {lenderAccount}, bukan pusat biaya project ({borrowerAccount}). Tercatat pinjaman {docNo} {amount}, jatuh tempo {dueDate}.' },
   // 2026-10-24 (#10–#12): level 2 (Owner), a loan filed by Finance, repayment requests
   'project_loan.pending_owner': { title: 'Persetujuan Owner: {docNo}', body: 'Pinjaman antar project {docNo}: {borrower} meminjam {amount} dari {lender}. Disetujui Direktur, menunggu persetujuan Anda sebagai Owner.' },
-  'project_loan.filed': { title: 'Pinjaman untuk project Anda: {docNo}', body: 'Finance mengajukan pinjaman antar project {docNo}: {borrower} meminjam {amount} dari {lender}. Menunggu persetujuan Direktur lalu Owner.' },
+  // ADR 0034: also to the Direktur and the Owner (information, nothing to decide)
+  'project_loan.filed': { title: 'Pinjaman diajukan: {docNo}', body: '{submitter} mengajukan pinjaman antar project {docNo}: {borrower} meminjam {amount} dari {lender}, tanpa persetujuan. {next}' },
   'project_loan.repayment_pending': { title: 'Persetujuan Direktur: pengembalian {docNo}', body: 'Pengembalian {payment} pinjaman {docNo} ({borrower} ke {lender}) diajukan. Menunggu persetujuan Anda sebagai Direktur.' },
   'project_loan.repayment_pending_owner': { title: 'Persetujuan Owner: pengembalian {docNo}', body: 'Pengembalian {payment} pinjaman {docNo} ({borrower} ke {lender}) disetujui Direktur, menunggu persetujuan Anda sebagai Owner.' },
-  'project_loan.repayment_transfer_pending': { title: 'Transfer pengembalian: {docNo}', body: 'Pengembalian {payment} pinjaman {docNo} disetujui Owner dan masuk Antrian Transfer: transfer dari {borrowerAccount} ke {lenderAccount}.' },
+  'project_loan.repayment_transfer_pending': { title: 'Transfer pengembalian: {docNo}', body: 'Pengembalian {payment} pinjaman {docNo} masuk Antrian Transfer: transfer dari {borrowerAccount} ke {lenderAccount}, atau batalkan dengan alasan.' },
   'project_loan.repayment_rejected': { title: 'Pengembalian ditolak: {docNo}', body: 'Pengajuan pengembalian {payment} pinjaman {docNo} ditolak. Lihat alasan di detail pinjaman.' },
   // 2026-10-26 (DRMS 26/10 #1): "Instruksi pinjam antar proyek" — to the PMs; the instructor after Finance's transfer
-  'project_loan.owner_instructed': { title: 'Instruksi pinjaman: {docNo}', body: 'Owner menginstruksikan pinjaman antar project {docNo}: {borrower} meminjam {amount} dari {lender} untuk pengajuan {requestNo}. Menunggu transfer Finance.' },
+  'project_loan.owner_instructed': { title: 'Instruksi pinjaman: {docNo}', body: '{submitter} menginstruksikan pinjaman antar project {docNo}: {borrower} meminjam {amount} dari {lender} untuk pengajuan {requestNo}. Menunggu transfer Finance.' },
   'project_loan.request_ready': { title: 'Pengajuan siap disetujui: {requestNo}', body: 'Pinjaman {docNo} ({amount}) sudah ditransfer Finance ke {borrowerAccount}. Pengajuan {requestNo} dapat disetujui sekarang.' },
+  // ADR 0034: a cancelled loan / repayment order (reason in the body: Finance refuses this way)
+  'project_loan.cancelled': { title: 'Pinjaman dibatalkan: {docNo}', body: 'Pinjaman antar project {docNo} ({borrower} dari {lender}, {amount}) dibatalkan. Alasan: {reason}' },
+  'project_loan.repayment_cancelled': { title: 'Pengembalian dibatalkan: {docNo}', body: 'Pengembalian {payment} pinjaman {docNo} dibatalkan. Alasan: {reason}' },
 }
 
 export function loanVars(doc: Pick<LoanDoc, 'id' | 'docNo' | 'amount' | 'dueDate' | 'repaidTotal'>, lender: ProjectRow | undefined, borrower: ProjectRow | undefined, extra: Record<string, string> = {}): Record<string, string> {
@@ -508,6 +526,9 @@ async function direkturOf(req: PayloadRequest, company: number): Promise<number[
   return membersWithRole(req, 'pk-owner', company)
 }
 
+/** ADR 0034: who is told about loans they no longer approve — the active Direktur and Owner of the PT. */
+export const supervisorsOf = async (req: PayloadRequest, company: number): Promise<number[]> => [...(await direkturOf(req, company)), ...(await ownersOf(req, company))]
+
 /** Lender PM (projects.pm of the lender) when he is a member of the PT; [] when unset. */
 const pmOf = (p: ProjectRow): number[] => {
   const pm = relId(p.pm)
@@ -537,14 +558,14 @@ async function checkProjects(req: PayloadRequest, lenderId: number, borrowerId: 
 }
 
 async function deniedCreate(req: PayloadRequest, borrowerId: number): Promise<never> {
-  await writeAuditDetached(req, [{ action: 'access_denied', docType: 'project_loan', field: 'create', newValue: { borrowerProjectId: borrowerId }, reason: 'pinjaman antar project diajukan oleh PM project peminjam atau Finance PT (ADR 0022 §3, D6; 2026-10-24 #10)' }])
-  return fail(403, 'FORBIDDEN', 'Pinjaman antar project hanya dapat diajukan oleh PM project peminjam atau Finance PT.', 'borrowerProjectId')
+  await writeAuditDetached(req, [{ action: 'access_denied', docType: 'project_loan', field: 'create', newValue: { borrowerProjectId: borrowerId }, reason: 'pinjaman antar project diajukan oleh PM project peminjam, Finance atau Admin PT (ADR 0022 §3, ADR 0034)' }])
+  return fail(403, 'FORBIDDEN', 'Pinjaman antar project hanya dapat diajukan oleh PM project peminjam, Finance atau Admin PT.', 'borrowerProjectId')
 }
 
 /**
- * D6 + 2026-10-24 (#10): the PM of the borrower project OR a Finance user of its PT creates a Draft (and submits it at
- * once with `submit: true`); Finance picks both projects among the open projects of the PT. `submitterRole` records
- * which (PM first when the caller is both).
+ * D6 + 2026-10-24 (#10) + ADR 0034: the PM of the borrower project, a Finance user or an Admin of its PT creates a Draft
+ * (and submits it at once with `submit: true`); Finance / Admin pick both projects among the open projects of the PT.
+ * `submitterRole` records which (PM, then Finance, then Admin when the caller is several).
  */
 export async function createLoan(req: PayloadRequest, input: LoanInput): Promise<LoanDoc> {
   const uid = userId(req)
@@ -554,7 +575,7 @@ export async function createLoan(req: PayloadRequest, input: LoanInput): Promise
   const mapped = mappedCompanies(req)
   if (mapped !== null && !mapped.includes(relId(borrower.company) ?? -1)) fail(404, 'NOT_FOUND', 'Project tidak ditemukan.', 'borrowerProjectId')
   const asPm = await isBorrowerPm(req, borrower, relId(borrower.company))
-  const submitterRole: LoanSubmitterRole | null = asPm ? 'pm' : hasRole(req, 'pk-finance', relId(borrower.company)) ? 'finance' : null
+  const submitterRole: LoanSubmitterRole | null = asPm ? 'pm' : hasRole(req, 'pk-finance', relId(borrower.company)) ? 'finance' : hasRole(req, 'pk-admin', relId(borrower.company)) ? 'admin' : null
   if (submitterRole === null) await deniedCreate(req, input.borrowerProjectId)
   const company = relId(borrower.company)!
   const todayStr = await today(req, company)
@@ -589,7 +610,7 @@ export async function createLoan(req: PayloadRequest, input: LoanInput): Promise
 
 export type LoanPatch = { lenderProjectId?: number; kind?: LoanKind; amount?: number; reason?: string; loanDate?: string; dueDate?: string }
 
-/** Draft edit by its creator (still PM of the borrower project, or Finance). The borrower project is fixed (create a new loan). */
+/** Draft edit by its creator (still PM of the borrower project, Finance or Admin). The borrower project is fixed (create a new loan). */
 export async function editLoan(req: PayloadRequest, id: number, patch: LoanPatch): Promise<LoanDoc> {
   const doc = await loadVisibleLoan(req, id, { lock: true })
   await requireAction(req, doc, 'edit')
@@ -616,8 +637,40 @@ export async function editLoan(req: PayloadRequest, id: number, patch: LoanPatch
 }
 
 /**
- * Draft → Menunggu persetujuan Direktur (level 1): inputs re-checked, both decision pools resolved (G1; 2026-10-24 #10:
- * no Owner → 409 NO_OWNER), number PJ/… at the loan date.
+ * ADR 0034 — the lender account must cover the loan with its own dana bebas (`pk_pb_balance − pk_pb_commitments`), under
+ * the PT fund lock (ADR 0029 §1 lock order: loan row → fund lock → account lock of the postings). Checked for money that
+ * really leaves the account (two different accounts) in a PT with the fund check on; an instructed loan is always checked
+ * (2026-10-26). `reserved` = the loan is already part of the account's commitments (approved, not transferred): added
+ * back. Else 409 FUND_INSUFFICIENT, audited. Returns the dana bebas seen (null = not checked).
+ */
+async function assertLenderFunds(req: PayloadRequest, loan: LoanDoc, c: { lenderAccountId: number; borrowerAccountId: number; at: 'submit' | 'execute' }): Promise<number | null> {
+  const company = relId(loan.company)!
+  if (c.lenderAccountId === c.borrowerAccountId) return null
+  if (relId(loan.expenseRequest) === undefined && !(await fundCheckEnabled(req, company))) return null
+  await lockFunds(req, [company])
+  const name = (await accountNames(req, [c.lenderAccountId])).get(c.lenderAccountId) ?? `#${c.lenderAccountId}`
+  const f = await pbFigures(req, { id: c.lenderAccountId, name })
+  const amount = amountOf(loan)
+  const reserved = c.at === 'execute' ? amount : 0
+  const free = f.available + reserved
+  if (free >= amount) return free
+  await auditFundInsufficient(req, { docType: 'project_loan', docId: loan.id, docNo: loan.docNo }, c.at, { companyId: company, balance: f.balance, commitments: f.commitments - reserved, available: free, needed: amount }, company, null)
+  const figures = `tersedia ${formatRupiah(free)}, dibutuhkan ${formatRupiah(amount)}`
+  return fail(
+    409,
+    FUND_INSUFFICIENT,
+    c.at === 'submit'
+      ? `Dana bebas akun kas pemberi ${name} tidak cukup: ${figures}. Kurangi nilai pinjaman atau pilih project pemberi lain.`
+      : `Dana bebas akun kas ${name} tidak cukup lagi untuk pinjaman ${loan.docNo ?? `#${loan.id}`}: ${figures}. Batalkan pinjaman ini dengan alasan, lalu ajukan ulang dari project lain.`,
+    c.at === 'submit' ? 'amount' : undefined,
+  )
+}
+
+/**
+ * ADR 0034: Draft → Disetujui at once, no Direktur / Owner step. Inputs re-checked, both projects' Pusat Biaya frozen,
+ * the lender's dana bebas checked, number PJ/… at the loan date. Money between two known accounts is a transfer order
+ * in Finance's "Antrian Transfer" (execute, or cancel with a reason); goods stay a recorded claim. Finance gets the
+ * order; the PMs, the Direktur and the Owner are informed.
  */
 export async function submitLoan(req: PayloadRequest, id: number): Promise<LoanDoc> {
   const visible = await loadVisibleLoan(req, id, { lock: true })
@@ -627,55 +680,90 @@ export async function submitLoan(req: PayloadRequest, id: number): Promise<LoanD
   const todayStr = await today(req, company)
   check({ lenderProjectId: relId(doc.lenderProject), borrowerProjectId: relId(doc.borrowerProject), kind: doc.kind, amount: amountOf(doc), reason: doc.reason, loanDate: doc.loanDate, dueDate: doc.dueDate }, todayStr)
   const { lender, borrower } = await checkProjects(req, relId(doc.lenderProject)!, relId(doc.borrowerProject)!)
-  const creator = relId(doc.createdBy)!
-  const pools = decisionPools(creator, await direkturOf(req, company), await ownersOf(req, company))
-  if (pools.error) fail(409, pools.error, POOL_ERROR_MESSAGES[pools.error])
-  const { direktur: pool, exception } = pools
+  const lenderCashAccount = relId(lender.cashAccount) ?? null
+  const borrowerCashAccount = relId(borrower.cashAccount) ?? null
+  const cashBacked = isCashBacked({ kind: doc.kind, lenderCashAccountId: lenderCashAccount, borrowerCashAccountId: borrowerCashAccount })
+  const lenderAvailable = cashBacked ? await assertLenderFunds(req, doc, { lenderAccountId: lenderCashAccount!, borrowerAccountId: borrowerCashAccount!, at: 'submit' }) : null
   const docNo = doc.docNo ?? (await allocateDocNo(req, 'project_loan', { companyId: company, date: parseBusinessDate(doc.loanDate), docId: String(id) })).docNo
   const samePm = relId(lender.pm) !== undefined && relId(lender.pm) === relId(borrower.pm)
+  const now = new Date().toISOString()
   const updated = await updateLoan(req, id, {
-    status: 'pending_approval',
+    status: 'approved',
     docNo,
-    submittedAt: new Date().toISOString(),
-    approvalCycle: 1,
-    approvalLevel: 1,
-    g1Exception: exception,
+    submittedAt: now,
+    decidedAt: now,
+    decidedBy: userId(req)!,
+    approvalCycle: 0,
+    approvalLevel: 0,
     samePm,
     outstanding: amountOf(doc),
+    lenderCashAccount,
+    borrowerCashAccount,
+    cashBacked,
   })
-  if (exception) {
-    await writeAudit(req, [
-      {
-        action: 'approval_policy_exception',
-        docType: 'project_loan',
-        docId: String(id),
-        docNo,
-        field: 'g1Exception',
-        newValue: { exception, creator, pool },
-        reason: `${DIREKTUR_SELF_NOTE} (ADR 0022 §4, Q-L5)`,
-      },
-    ])
-  }
-  const vars = loanVars(updated, lender, borrower)
-  await notify(req, updated, 'project_loan.pending', pool, vars)
-  if (!samePm) await notify(req, updated, 'project_loan.submitted', pmOf(lender).filter((x) => !pool.includes(x)), vars)
-  // 2026-10-24 (#10): filed by Finance → the borrower PM learns about it
-  if (doc.submitterRole === 'finance') await notify(req, updated, 'project_loan.filed', pmOf(borrower).filter((x) => !pool.includes(x)), vars)
+  await writeAudit(req, [
+    {
+      action: 'approve',
+      docType: 'project_loan',
+      docId: String(id),
+      docNo,
+      field: 'directSubmission',
+      newValue: { noApproval: true, submitterRole: doc.submitterRole ?? 'pm', amount: amountOf(doc), cashBacked, lenderCashAccountId: lenderCashAccount, borrowerCashAccountId: borrowerCashAccount, lenderAvailable },
+      reason: 'Pinjaman antar project tanpa persetujuan Direktur / Owner (ADR 0034)',
+    },
+  ])
+  const vars = loanVars(updated, lender, borrower, {
+    ...(await accountVars(req, updated)),
+    submitter: submitterShort(doc.submitterRole),
+    next: cashBacked ? 'Menunggu transfer Finance.' : 'Tercatat tanpa transaksi kas.',
+  })
+  const finance = cashBacked ? await membersWithRole(req, 'pk-finance', company) : []
+  await notify(req, updated, 'project_loan.disburse_pending', finance, vars)
+  const lenderPm = samePm ? [] : pmOf(lender)
+  await notify(req, updated, 'project_loan.submitted', lenderPm, vars)
+  await notify(req, updated, 'project_loan.filed', [...pmOf(borrower), ...(await supervisorsOf(req, company))].filter((x) => !lenderPm.includes(x)), vars)
   return updated
 }
 
-/** Cancel (reason required): the creator in Draft / Menunggu; a Direktur after approval while nothing is repaid. */
+/**
+ * Cancel (reason required, `loanCancelable`). ADR 0034: also how Finance refuses an order. A loan Finance already
+ * TRANSFERRED: its KK / KM are reversed first — only while the borrower account still holds the money (dana bebas, or the
+ * balance when the PT's fund check is off); otherwise it is settled by a repayment.
+ */
 export async function cancelLoan(req: PayloadRequest, id: number, reason: string): Promise<LoanDoc> {
   const doc = await loadVisibleLoan(req, id, { lock: true })
   await requireAction(req, doc, 'cancel')
   const r = reason.trim()
-  const cancelled = await updateLoan(req, id, { status: 'cancelled', cancelReason: r, outstanding: 0 }, r)
-  if (doc.status === 'approved') {
-    const lender = await lenderOf(req, doc)
-    const borrower = await loadProject(req, relId(doc.borrowerProject)!, 'borrowerProjectId')
-    await notify(req, cancelled, 'project_loan.rejected', [relId(doc.createdBy)!, ...(lender ? pmOf(lender) : [])], loanVars(cancelled, lender, borrower, await accountVars(req, doc)))
+  const reversed = doc.status === 'approved' && doc.cashBacked === true && Boolean(doc.disbursedAt)
+  if (reversed) {
+    await assertBorrowerStillHolds(req, doc)
+    await voidLoanLegs(req, id, null, `Pinjaman ${doc.docNo ?? `#${id}`} dibatalkan: ${r}`.slice(0, 900))
   }
+  const cancelled = await updateLoan(req, id, { status: 'cancelled', cancelReason: r, outstanding: 0 }, r)
+  if (doc.status !== 'draft') await notifyCancelled(req, doc, cancelled, r, reversed)
   return cancelled
+}
+
+/** The cancellation of a submitted loan: its creator and both PMs; Finance (the order is gone); Direktur / Owner when money was reversed. */
+async function notifyCancelled(req: PayloadRequest, doc: LoanDoc, cancelled: LoanDoc, reason: string, reversed: boolean): Promise<void> {
+  const company = relId(doc.company)!
+  const lender = await lenderOf(req, doc)
+  const borrower = await loadProject(req, relId(doc.borrowerProject)!, 'borrowerProjectId')
+  const to = [relId(doc.createdBy)!, ...(lender ? pmOf(lender) : []), ...pmOf(borrower), ...(doc.cashBacked === true ? await membersWithRole(req, 'pk-finance', company) : []), ...(reversed ? await supervisorsOf(req, company) : [])]
+  await notify(req, cancelled, 'project_loan.cancelled', to, loanVars(cancelled, lender, borrower, { ...(await accountVars(req, doc)), reason }))
+}
+
+/** ADR 0034: the transferred money can only be taken back while the borrower account still has it (fund lock held after). */
+async function assertBorrowerStillHolds(req: PayloadRequest, loan: LoanDoc): Promise<void> {
+  const company = relId(loan.company)!
+  const accountId = relId(loan.borrowerCashAccount)!
+  if (accountId === relId(loan.lenderCashAccount)) return
+  await lockFunds(req, [company])
+  const name = (await accountNames(req, [accountId])).get(accountId) ?? `#${accountId}`
+  const f = await pbFigures(req, { id: accountId, name })
+  const free = (await fundCheckEnabled(req, company)) ? f.available : f.balance
+  if (free >= amountOf(loan)) return
+  fail(409, FUND_INSUFFICIENT, `Dana pinjaman sudah terpakai: dana bebas akun kas ${name} ${formatRupiah(free)}, pinjaman ${formatRupiah(amountOf(loan))}. Selesaikan lewat pengembalian pinjaman, bukan pembatalan.`)
 }
 
 /**
@@ -694,15 +782,11 @@ export async function cancelLoanForProject(req: PayloadRequest, id: number, reas
     fail(409, 'STATE_CONFLICT', `Pinjaman ${doc.docNo ?? `#${id}`} (${LOAN_STATUS_LABELS[doc.status]}) tidak dapat dibatalkan${repaidAny ? ': sudah ada pengembalian' : moved ? ': kasnya sudah dicairkan' : ''}.`)
   }
   const cancelled = await updateLoan(req, id, { status: 'cancelled', cancelReason: r, outstanding: 0 }, r)
-  if (doc.status === 'approved') {
-    const lender = await lenderOf(req, doc)
-    const borrower = await loadProject(req, relId(doc.borrowerProject)!, 'borrowerProjectId')
-    await notify(req, cancelled, 'project_loan.rejected', [relId(doc.createdBy)!, ...(lender ? pmOf(lender) : [])], loanVars(cancelled, lender, borrower, await accountVars(req, doc)))
-  }
+  if (doc.status !== 'draft') await notifyCancelled(req, doc, cancelled, r, false)
   return cancelled
 }
 
-// ---------------------------------------------------------------- decision (Direktur level 1 → Owner level 2, 2026-10-24 #10)
+// ---------------------------------------------------------------- decision of rows submitted before ADR 0034 (Direktur level 1 → Owner level 2)
 
 type SignOpts = { signatureMediaId?: number | null }
 
@@ -831,9 +915,9 @@ async function updateRepayment(req: PayloadRequest, id: number, data: Record<str
 }
 
 /**
- * ADR 0022 §7 (Q-L7): borrower PM or Finance; ≤ outstanding. A CLAIM (no cash) is recorded at once, without approval,
- * as before. 2026-10-24 (#12): on a CASH-BACKED loan the same call SUBMITS a repayment request (amount ≤ outstanding not
- * yet requested, `repayDate` = the planned date, may be in the future) → Direktur → Owner → transfer order.
+ * ADR 0022 §7 (Q-L7), ADR 0034: borrower PM, Finance or Admin; ≤ outstanding. A CLAIM (no cash) is recorded at once, without approval,
+ * as before. 2026-10-24 (#12): on a CASH-BACKED loan the same call SUBMITS a repayment (amount ≤ outstanding not yet
+ * requested, `repayDate` = the planned date, may be in the future) → ADR 0034: a transfer order at once, no approval.
  */
 export async function addRepayment(req: PayloadRequest, id: number, input: RepaymentInput): Promise<LoanDoc> {
   const doc = await loadVisibleLoan(req, id, { lock: true }) // serialises concurrent repayments
@@ -864,11 +948,11 @@ export async function addRepayment(req: PayloadRequest, id: number, input: Repay
   const updated = await applyRepayments(req, fresh)
   const lender = await lenderOf(req, fresh)
   const borrower = await loadProject(req, relId(fresh.borrowerProject)!, 'borrowerProjectId')
-  await notify(req, updated, 'project_loan.repaid', [...(await direkturOf(req, company)), ...(lender ? pmOf(lender) : [])], loanVars(updated, lender, borrower, { payment: formatRupiah(input.amount), ...(await accountVars(req, fresh)) }))
+  await notify(req, updated, 'project_loan.repaid', [...(await supervisorsOf(req, company)), ...(lender ? pmOf(lender) : [])], loanVars(updated, lender, borrower, { payment: formatRupiah(input.amount), ...(await accountVars(req, fresh)) }))
   return updated
 }
 
-/** #12: the repayment request of a cash-backed loan (row lock on the loan held by `addRepayment`). */
+/** #12, ADR 0034: the repayment of a cash-backed loan is a transfer order for Finance (row lock on the loan held by `addRepayment`). */
 async function submitRepayment(req: PayloadRequest, loan: LoanDoc, input: RepaymentInput): Promise<LoanDoc> {
   const company = relId(loan.company)!
   const uid = userId(req)!
@@ -876,10 +960,7 @@ async function submitRepayment(req: PayloadRequest, loan: LoanDoc, input: Repaym
   const repayable = Math.max(0, outstandingOf(amountOf(loan), repaid(loan)) - reservedOf(await repaymentsOf(req, loan.id)))
   const errs = repaymentRequestErrors({ amount: input.amount, repayDate, note: input.note ?? undefined }, { loanDate: loan.loanDate, repayable })
   if (errs.length > 0) throw new LoanError(400, errs[0]!.message, 'VALIDATION', errs[0]!.path)
-  // G1 without exception: the submitter never decides either level (no `direktur_self` for repayments)
-  const pools = decisionPools(uid, await direkturOf(req, company), await ownersOf(req, company))
-  if (pools.exception) fail(409, 'NO_DIREKTUR', 'Persetujuan Direktur tidak boleh oleh pengaju sendiri dan PT ini tidak punya Direktur lain. Hubungi Admin.')
-  if (pools.error) fail(409, pools.error, POOL_ERROR_MESSAGES[pools.error])
+  const now = new Date().toISOString()
   const row = (await req.payload.create({
     collection: 'project-loan-repayments',
     data: {
@@ -888,9 +969,11 @@ async function submitRepayment(req: PayloadRequest, loan: LoanDoc, input: Repaym
       plannedDate: repayDate,
       amount: input.amount,
       note: input.note?.trim() || null,
-      status: 'pending_approval',
-      approvalLevel: 1,
-      submittedAt: new Date().toISOString(),
+      status: 'approved',
+      approvalLevel: 0,
+      submittedAt: now,
+      decidedAt: now,
+      decidedBy: uid,
       recordedBy: uid,
       source: requestMeta(req).source === 'apk' ? 'apk' : 'web',
     } as never,
@@ -900,7 +983,18 @@ async function submitRepayment(req: PayloadRequest, loan: LoanDoc, input: Repaym
   })) as unknown as RepaymentDoc
   const lender = await lenderOf(req, loan)
   const borrower = await loadProject(req, relId(loan.borrowerProject)!, 'borrowerProjectId')
-  await notify(req, loan, 'project_loan.repayment_pending', pools.direktur, loanVars(loan, lender, borrower, { payment: formatRupiah(Math.round(Number(row.amount))), ...(await accountVars(req, loan)) }))
+  await writeAudit(req, [
+    {
+      action: 'approve',
+      docType: 'project_loan_repayment',
+      docId: String(row.id),
+      docNo: loan.docNo ?? undefined,
+      field: 'directSubmission',
+      newValue: { noApproval: true, loanId: loan.id, amount: input.amount, plannedDate: repayDate },
+      reason: 'Pengembalian pinjaman antar project tanpa persetujuan Direktur / Owner (ADR 0034)',
+    },
+  ])
+  await notify(req, loan, 'project_loan.repayment_transfer_pending', await membersWithRole(req, 'pk-finance', company), loanVars(loan, lender, borrower, { payment: formatRupiah(Math.round(Number(row.amount))), ...(await accountVars(req, loan)) }))
   return loadRawLoan(req, loan.id)
 }
 
@@ -923,6 +1017,7 @@ async function repaymentActions(req: PayloadRequest, loan: LoanDoc, row: Repayme
     isCreator: relId(row.recordedBy) === userId(req),
     isDirektur: hasRole(req, 'pk-owner', company),
     isFinance: hasRole(req, 'pk-finance', company),
+    isAdmin: hasRole(req, 'pk-admin', company),
     mayDecide,
     cashBacked: loan.cashBacked === true,
   })
@@ -965,17 +1060,20 @@ async function decideRepayment(req: PayloadRequest, id: number, repaymentId: num
 export const approveRepayment = (req: PayloadRequest, id: number, repaymentId: number, opts: SignOpts = {}) => decideRepayment(req, id, repaymentId, 'approved', null, opts)
 export const rejectRepayment = (req: PayloadRequest, id: number, repaymentId: number, reason: string, opts: SignOpts = {}) => decideRepayment(req, id, repaymentId, 'rejected', reason.trim(), opts)
 
-/** #12: the submitter cancels a request while pending; Finance (or the submitter) cancels an approved order not executed yet. */
+/** #12, ADR 0034: an order not executed yet is cancelled with a reason by Finance, Admin, its submitter or a Direktur / Owner. */
 export async function cancelRepayment(req: PayloadRequest, id: number, repaymentId: number, reason: string): Promise<LoanDoc> {
   const loan = await loadVisibleLoan(req, id, { lock: true })
   const row = await repaymentOf(req, id, repaymentId)
   if (!(await repaymentActions(req, loan, row)).includes('cancel')) {
-    await writeAuditDetached(req, [{ action: 'access_denied', docType: 'project_loan_repayment', docId: String(row.id), docNo: loan.docNo ?? undefined, field: 'cancel', newValue: { status: row.status, roles: userRoles(req) }, reason: 'batal pengembalian: pengaju (menunggu) atau Finance (disetujui)' }])
+    await writeAuditDetached(req, [{ action: 'access_denied', docType: 'project_loan_repayment', docId: String(row.id), docNo: loan.docNo ?? undefined, field: 'cancel', newValue: { status: row.status, roles: userRoles(req) }, reason: 'batal pengembalian: pengaju, Finance, Admin, Direktur atau Owner' }])
     if (row.status !== 'pending_approval' && row.status !== 'approved') fail(409, 'STATE_CONFLICT', `Pengembalian berstatus "${repaymentStatusLabel(row.status, row.approvalLevel)}" tidak dapat dibatalkan.`)
-    fail(403, 'FORBIDDEN', row.status === 'approved' ? 'Pengembalian yang sudah disetujui dibatalkan oleh Finance atau pengajunya.' : 'Hanya pengaju yang dapat membatalkan pengembalian yang menunggu persetujuan.')
+    fail(403, 'FORBIDDEN', 'Pengembalian dibatalkan oleh pengajunya, Finance atau Admin.')
   }
   const r = reason.trim()
   await updateRepayment(req, row.id, { status: 'cancelled', cancelReason: r }, r)
+  const lender = await lenderOf(req, loan)
+  const borrower = await loadProject(req, relId(loan.borrowerProject)!, 'borrowerProjectId')
+  await notify(req, loan, 'project_loan.repayment_cancelled', [relId(row.recordedBy)!, ...(await membersWithRole(req, 'pk-finance', relId(loan.company)!))], loanVars(loan, lender, borrower, { payment: formatRupiah(Math.round(Number(row.amount))), reason: r, ...(await accountVars(req, loan)) }))
   return loadRawLoan(req, id)
 }
 
@@ -1022,8 +1120,8 @@ export async function executeLoan(req: PayloadRequest, id: number, input: Execut
   await requireAction(req, doc, 'disburse')
   const fresh = await loadRawLoan(req, id)
   const requestId = relId(fresh.expenseRequest)
-  // 2026-10-26: an Owner-instructed loan — the lender account's dana bebas is re-checked under the PT fund lock
-  if (requestId !== undefined) await recheckInstructedLender(req, fresh)
+  // 2026-10-26 (instructed loans), ADR 0034 (every loan): the lender's dana bebas is re-checked under the PT fund lock
+  await assertLenderFunds(req, fresh, { lenderAccountId: relId(fresh.lenderCashAccount)!, borrowerAccountId: relId(fresh.borrowerCashAccount)!, at: 'execute' })
   const date = await executionDate(req, fresh, input.executeDate)
   const legs = await postLoanLegs(req, {
     loanId: id,
@@ -1058,10 +1156,10 @@ export async function executeLoan(req: PayloadRequest, id: number, input: Execut
     await notify(req, updated, 'project_loan.disbursed', [relId(fresh.createdBy)!, ...pmOf(borrower), ...(lender ? pmOf(lender) : [])], vars)
     return updated
   }
-  // 2026-10-26: the instructor learns that the request can now be approved (opens the request); the PMs as before
+  // 2026-10-26: the request's final decider learns that it can now be approved (opens the request); the PMs as before
   const rq = await requestRef(req, requestId)
-  await notify(req, updated, 'project_loan.disbursed', [...pmOf(borrower), ...(lender ? pmOf(lender) : [])].filter((u) => u !== relId(fresh.createdBy)), vars)
-  await notify(req, updated, 'project_loan.request_ready', [relId(fresh.createdBy)!], { ...vars, requestNo: rq.docNo ?? `#${requestId}` }, { docType: 'expense_request', docId: requestId, docNo: rq.docNo })
+  await notify(req, updated, 'project_loan.disbursed', [...pmOf(borrower), ...(lender ? pmOf(lender) : []), ...(fresh.submitterRole === 'owner' ? [] : [relId(fresh.createdBy)!])].filter((u) => fresh.submitterRole !== 'owner' || u !== relId(fresh.createdBy)), vars)
+  await notify(req, updated, 'project_loan.request_ready', [...(fresh.submitterRole === 'owner' ? [relId(fresh.createdBy)!] : []), ...(await finalDeciders(req, requestId, relId(fresh.company)!))], { ...vars, requestNo: rq.docNo ?? `#${requestId}` }, { docType: 'expense_request', docId: requestId, docNo: rq.docNo })
   return updated
 }
 
@@ -1073,22 +1171,18 @@ export async function requestRef(req: PayloadRequest, id: number): Promise<{ id:
 }
 
 /**
- * 2026-10-26 (ADR 0031 amendment): at Finance's execution of an Owner-instructed loan, the lender account must still cover
- * it — its dana bebas without this loan (which it reserves while not transferred) ≥ the amount, under the PT fund lock
- * (ADR 0029 §1 lock order: loan row → fund lock → the account lock of the postings). Else 409 FUND_INSUFFICIENT (audited);
- * the loan can be cancelled (Direktur / Owner) and instructed again from the request.
+ * Who takes the FINAL decision of a request (ADR 0034: the instruction may come from Finance / Admin, so its creator is
+ * not always the decider): the last step's named approver, else the active members with its role.
  */
-async function recheckInstructedLender(req: PayloadRequest, loan: LoanDoc): Promise<void> {
-  const company = relId(loan.company)!
-  await lockFunds(req, [company])
-  const lenderId = relId(loan.lenderCashAccount)!
-  const name = (await accountNames(req, [lenderId])).get(lenderId) ?? `#${lenderId}`
-  const f = await pbFigures(req, { id: lenderId, name })
-  const amount = amountOf(loan)
-  const free = f.available + amount
-  if (free >= amount) return
-  await auditFundInsufficient(req, { docType: 'project_loan', docId: loan.id, docNo: loan.docNo }, 'execute', { companyId: company, balance: f.balance, commitments: f.commitments - amount, available: free, needed: amount }, company, null)
-  fail(409, FUND_INSUFFICIENT, `Dana bebas akun kas ${name} tidak cukup lagi untuk pinjaman ${loan.docNo ?? `#${loan.id}`}: tersedia ${formatRupiah(free)}, dibutuhkan ${formatRupiah(amount)}. Batalkan pinjaman ini (Direktur / Owner) lalu instruksikan ulang dari pengajuan.`)
+async function finalDeciders(req: PayloadRequest, requestId: number, company: number): Promise<number[]> {
+  const tx = await getRequestTx(req)
+  const r = (await tx.execute(sql`
+    SELECT coalesce((SELECT s FROM jsonb_array_elements(coalesce(x.approval_snapshot -> 'steps', '[]'::jsonb)) s ORDER BY (s ->> 'level')::int DESC LIMIT 1),
+                    jsonb_build_object('approverUserId', x.approval_snapshot -> 'acknowledgerUserId', 'approverRole', x.approval_snapshot -> 'acknowledgeRole')) AS step
+      FROM expense_requests x WHERE x.id = ${requestId}`)) as unknown as { rows: Array<{ step: { approverUserId?: unknown; approverRole?: unknown } | null }> }
+  const step = r.rows[0]?.step
+  if (typeof step?.approverUserId === 'number') return [step.approverUserId]
+  return isRole(step?.approverRole) ? membersWithRole(req, step.approverRole, company) : []
 }
 
 /** ADR 0031 "Cairkan" (POST /project-loans/:id/disburse, older APKs): the same execution as the transfer order. */
@@ -1104,9 +1198,9 @@ export async function executeRepayment(req: PayloadRequest, id: number, repaymen
   const loan = await loadVisibleLoan(req, id, { lock: true })
   const row = await repaymentOf(req, id, repaymentId)
   if (!(await repaymentActions(req, loan, row)).includes('execute')) {
-    await writeAuditDetached(req, [{ action: 'access_denied', docType: 'project_loan_repayment', docId: String(row.id), docNo: loan.docNo ?? undefined, field: 'execute', newValue: { status: row.status, roles: userRoles(req) }, reason: 'transfer pengembalian dieksekusi Finance setelah disetujui Owner' }])
+    await writeAuditDetached(req, [{ action: 'access_denied', docType: 'project_loan_repayment', docId: String(row.id), docNo: loan.docNo ?? undefined, field: 'execute', newValue: { status: row.status, roles: userRoles(req) }, reason: 'transfer pengembalian dieksekusi Finance' }])
     if (!hasRole(req, 'pk-finance', relId(loan.company))) fail(403, 'FORBIDDEN', 'Transfer pengembalian dieksekusi oleh Finance (Antrian Transfer).')
-    fail(409, 'STATE_CONFLICT', `Hanya pengembalian yang sudah disetujui Owner yang dapat ditransfer (status: ${repaymentStatusLabel(row.status, row.approvalLevel)}).`)
+    fail(409, 'STATE_CONFLICT', `Hanya pengembalian yang menunggu transfer yang dapat dieksekusi (status: ${repaymentStatusLabel(row.status, row.approvalLevel)}).`)
   }
   const fresh = await loadRawLoan(req, id)
   const amount = Math.round(Number(row.amount))
@@ -1148,7 +1242,7 @@ export async function executeRepayment(req: PayloadRequest, id: number, repaymen
     req,
     updated,
     'project_loan.repaid',
-    [...(await direkturOf(req, company)), ...(lender ? pmOf(lender) : []), ...pmOf(borrower), relId(row.recordedBy)!],
+    [...(await supervisorsOf(req, company)), ...(lender ? pmOf(lender) : []), ...pmOf(borrower), relId(row.recordedBy)!],
     loanVars(updated, lender, borrower, { payment: formatRupiah(amount), ...(await accountVars(req, fresh)) }),
   )
   return updated
@@ -1342,7 +1436,7 @@ function summary(d: LoanDoc, n: Names, todayStr: string) {
     companyId: relId(d.company) ?? null,
     docNo: d.docNo ?? null,
     status: d.status,
-    // 2026-10-24 (#10/#11): "Menunggu persetujuan Direktur / Owner", "Disetujui – menunggu transfer Finance"
+    // 2026-10-24 (#10/#11): "Menunggu persetujuan Direktur / Owner", "Menunggu transfer Finance"
     statusLabel: loanStatusLabel({ status: d.status, approvalLevel: d.approvalLevel, awaitingDisbursement: awaiting }),
     approvalLevel: d.status === 'pending_approval' ? levelOf(d.approvalLevel) : null,
     overdue,
@@ -1351,7 +1445,7 @@ function summary(d: LoanDoc, n: Names, todayStr: string) {
     kind: d.kind,
     kindLabel: LOAN_KIND_LABELS[d.kind],
     origin: d.origin ?? 'manual',
-    originLabel: loanOriginLabel(d.origin, d.submitterRole),
+    originLabel: loanOriginLabel(d.origin, d.submitterRole, requestId !== undefined),
     submitterRole: d.origin === 'transfer' ? null : (d.submitterRole ?? 'pm'),
     lenderProject: lenderId === undefined ? null : projectRef(n, lenderId),
     borrowerProject: projectRef(n, relId(d.borrowerProject)!),
@@ -1455,7 +1549,8 @@ export async function loanDetail(req: PayloadRequest, doc: LoanDoc) {
     allowedActions: loanAllowedActions(ctx),
     disbursement,
     mayVoidRepayment: mayVoidRepayment(ctx),
-    // #12: a repayment of a cash-backed loan is a request (Direktur → Owner → Antrian Transfer); max of a new one
+    // #12: a repayment of a cash-backed loan is filed first, then transferred by Finance (Antrian Transfer; ADR 0034: no
+    // approval in between — the field keeps its name for released APKs); max of a new one
     repaymentNeedsApproval: cash,
     repayableAmount: ctx.repayableAmount ?? s.outstanding,
     g1Note: doc.g1Exception === 'direktur_self' ? (selfDecided ? DIREKTUR_SELF_NOTE : 'Pembuat adalah satu-satunya Direktur PT: ia dapat memutuskan level Direktur pinjamannya sendiri (tercatat di audit); level Owner tetap oleh Owner.') : null,
@@ -1691,7 +1786,7 @@ export async function loanTransferOrders(req: PayloadRequest, f: { companyIds?: 
       fromProject: project(relId(l.lenderProject)),
       toProject: project(relId(l.borrowerProject)),
       // 2026-10-26: an Owner-instructed loan says which request waits for it
-      note: relId(l.expenseRequest) === undefined ? null : `Instruksi Owner untuk pengajuan ${n.requests.get(relId(l.expenseRequest)!) ?? `#${relId(l.expenseRequest)}`} — pengajuan disetujui setelah transfer ini.`,
+      note: relId(l.expenseRequest) === undefined ? null : `Instruksi ${submitterShort(l.submitterRole)} untuk pengajuan ${n.requests.get(relId(l.expenseRequest)!) ?? `#${relId(l.expenseRequest)}`} — pengajuan disetujui setelah transfer ini.`,
       reason: l.reason,
       submittedBy: { id: relId(l.createdBy) ?? null, name: n.users.get(relId(l.createdBy) ?? -1) ?? null },
       approvedAt: l.decidedAt ?? null,
@@ -1766,7 +1861,7 @@ export type LoanTransferOrder = {
 
 /**
  * Create form options: borrower projects = the caller is `projects.pm` and holds pk-pm in that PT, or — 2026-10-24 #10 —
- * every open project of a PT where the caller is Finance; lender options = every open project of the same PT(s) (code +
+ * every open project of a PT where the caller is Finance (ADR 0034: or Admin); lender options = every open project of the same PT(s) (code +
  * name only, SYSTEM-READ: the lender is picked by name — ADR 0022 §3).
  */
 export async function loanProjectOptions(req: PayloadRequest): Promise<{ borrowers: Array<{ id: number; code: string; name: string; companyId: number }>; lenders: Array<{ id: number; code: string; name: string; companyId: number }> }> {
@@ -1784,7 +1879,7 @@ export async function loanProjectOptions(req: PayloadRequest): Promise<{ borrowe
     req,
   })
   const all = (res.docs as unknown as Array<{ id: number; code: string; name: string; company?: unknown; pm?: unknown }>).map((p) => ({ id: p.id, code: p.code, name: p.name, companyId: relId(p.company)!, pm: relId(p.pm) }))
-  const borrowers = all.filter((p) => (p.pm === uid && hasRole(req, 'pk-pm', p.companyId)) || hasRole(req, 'pk-finance', p.companyId))
+  const borrowers = all.filter((p) => (p.pm === uid && hasRole(req, 'pk-pm', p.companyId)) || hasRole(req, ['pk-finance', 'pk-admin'], p.companyId))
   const companies = new Set(borrowers.map((b) => b.companyId))
   const strip = ({ pm: _pm, ...rest }: (typeof all)[number]) => rest
   return { borrowers: borrowers.map(strip), lenders: all.filter((p) => companies.has(p.companyId)).map(strip) }

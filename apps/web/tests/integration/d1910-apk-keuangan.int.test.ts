@@ -193,7 +193,7 @@ describe('loan lists: summary=1 (web tiles) + detail today', () => {
     const plain = await must(api('GET', '/api/v1/project-loans', w.users.pm))
     expect(plain.summary).toBeUndefined()
     const s = await must(api('GET', '/api/v1/project-loans?summary=1', w.users.pm))
-    expect(s.summary).toMatchObject({ totals: { pending: expect.any(Number), amount: expect.any(Number), repaid: expect.any(Number), outstanding: expect.any(Number), overdueCount: expect.any(Number), overdue: expect.any(Number) }, inboxCount: expect.any(Number), canCreate: true })
+    expect(s.summary).toMatchObject({ totals: { pending: expect.any(Number), awaitingTransfer: expect.any(Number), amount: expect.any(Number), repaid: expect.any(Number), outstanding: expect.any(Number), overdueCount: expect.any(Number), overdue: expect.any(Number) }, inboxCount: expect.any(Number), canCreate: true })
     const o = await must(api('GET', '/api/v1/project-loans?summary=1', w.users.owner))
     expect(o.summary.canCreate).toBe(false)
     const today = (await must(api('GET', '/api/v1/kas/book', w.users.finance))).today as string

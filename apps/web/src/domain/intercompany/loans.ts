@@ -1,7 +1,7 @@
 import { sql } from '@payloadcms/db-postgres'
 import { createLocalReq, type PayloadRequest } from 'payload'
 
-import { companiesWithRole, hasExactRole, hasRole, membershipsOf, relId, userId, type Role } from '@/access/roles'
+import { companiesWithRole, hasExactRole, hasRole, relId, userId, type Role } from '@/access/roles'
 import { writeAudit, writeAuditDetached, type AuditRow } from '@/audit/writer'
 import { assertAccount, assertOnOrAfterOpening, currentLockDate, postEntry, voidEntry, type CashEntryDoc } from '@/domain/cash/ledger'
 import { failCoded } from '@/domain/coded-error'
@@ -46,6 +46,7 @@ import {
   type IcLoanStatus,
   type IcMovementKind,
 } from './loan-rules'
+import { IC_INSTRUCT_ROLES, icInstructCompanies } from './instruct-access'
 import { asSystem, cashInSource, designatedAccount, INTERCOMPANY_NO_ACCOUNT, prepareReceiver } from './service'
 
 /**
@@ -54,8 +55,8 @@ import { asSystem, cashInSource, designatedAccount, INTERCOMPANY_NO_ACCOUNT, pre
  * the ADR 0028 mechanism, the `intercompany_links` pair, audit rows in BOTH PTs and the notifications commit or roll
  * back together). Two-PT operations take both fund locks up front in ascending company id (ADR 0029 §1).
  *
- * Roles (§4, checked on the STORED roles for the Owner, `exactRolesIn`): instruct / cancel = the Owner (pk-principal in
- * both PTs); disbursement + its void = Finance of the LENDER (never the instruction's creator, G1); repayment + its void
+ * Roles (§4, STORED roles, `exactRolesIn`): instruct / cancel = the Owner or Finance holding the role in both PTs (ADR
+ * 0034); disbursement + its void = Finance of the LENDER (the instruction's creator included, ADR 0034; audited); repayment + its void
  * = Finance of the BORROWER (no approval). Read: Owner / Direktur / Finance / Admin of either PT.
  */
 
@@ -313,13 +314,12 @@ function summaryOf(req: PayloadRequest, l: IcLoan, refs: Map<number, CompanyRef>
   }
 }
 
-/** Actor flags of the caller on a loan (§4; Owner = STORED pk-principal in both PTs). */
+/** Actor flags of the caller on a loan (§4, ADR 0034). */
 function actorOf(req: PayloadRequest, l: IcLoan) {
   return {
-    owner: hasExactRole(req, 'pk-principal', l.lenderId) && hasExactRole(req, 'pk-principal', l.borrowerId),
+    instructor: hasExactRole(req, IC_INSTRUCT_ROLES, l.lenderId) && hasExactRole(req, IC_INSTRUCT_ROLES, l.borrowerId),
     financeLender: hasRole(req, 'pk-finance', l.lenderId),
     financeBorrower: hasRole(req, 'pk-finance', l.borrowerId),
-    creator: userId(req) === l.createdBy,
   }
 }
 
@@ -398,7 +398,8 @@ export async function icLoanDetail(req: PayloadRequest, l: IcLoan) {
     })),
     movements,
     allowedActions: allowed,
-    disburseBlockedByG1: l.status === 'instructed' && a.financeLender && a.creator,
+    /** Kept for released clients: always false since ADR 0034 (own disbursement allowed). */
+    disburseBlockedByG1: false,
   }
 }
 
@@ -433,8 +434,8 @@ export async function listIcLoans(req: PayloadRequest, f: IcLoanFilter) {
 
 /**
  * "Pencairan pinjaman antar-PT" queue (§3.5; second tab of the transfer queue, APK Finance section): instructed loans
- * whose LENDER is a PT where the caller is Finance (selection, `companyIds` narrows). `canDisburse` false for the
- * instruction's creator (G1).
+ * whose LENDER is a PT where the caller is Finance (selection, `companyIds` narrows). `canDisburse` / `g1Note` are kept for released
+ * clients: since ADR 0034 the instruction's creator may execute it (true / null).
  */
 export async function icLoanQueue(req: PayloadRequest, f: { companyIds?: readonly number[] } = {}) {
   const pts = companiesWithRole(req, ['pk-finance']).filter((c) => !f.companyIds?.length || f.companyIds.includes(c))
@@ -450,15 +451,14 @@ export async function icLoanQueue(req: PayloadRequest, f: { companyIds?: readonl
   const refs = await refsOf(req, loans.flatMap((l) => [l.lenderId, l.borrowerId]))
   const names = await displayNames(req, [...new Set(loans.map((l) => l.createdBy))])
   const todayStr = await today(req)
-  const uid = userId(req)
   const items = []
   for (const l of loans) {
     // every item is instructed with a lender where the caller is Finance: seesIcLoanDestination holds by construction
     const acc = await designatedAccount(req, l.borrowerId)
     items.push({
       ...summaryOf(req, l, refs, names, todayStr),
-      canDisburse: uid !== l.createdBy,
-      g1Note: uid === l.createdBy ? 'Anda yang memerintahkan pinjaman ini — pencairan oleh Finance lain (G1).' : null,
+      canDisburse: true,
+      g1Note: null,
       // the destination: the borrower's designated receiving account (masked, ADR 0028 §2)
       destination: icLoanDestination(acc),
     })
@@ -480,13 +480,6 @@ export async function icLoanQueueCount(req: PayloadRequest, f: { companyIds?: re
   return Number(r[0]?.n ?? 0)
 }
 
-/** PTs where the caller is Owner (STORED pk-principal) — every PT of the group for the Owner of the group. */
-function ownerCompanies(req: PayloadRequest): number[] {
-  return membershipsOf(req.user, { all: true })
-    .filter((m) => (m.exactRoles ?? m.roles).includes('pk-principal'))
-    .map((m) => m.company)
-}
-
 async function activeCompanies(req: PayloadRequest, ids: readonly number[]): Promise<number[]> {
   if (ids.length === 0) return []
   const r = await rowsOf<{ id: number }>(
@@ -500,19 +493,20 @@ async function activeCompanies(req: PayloadRequest, ids: readonly number[]): Pro
 }
 
 /**
- * GET /intercompany-loans/lenders?borrower=&amount= (§3.4, Owner only): the borrower PT's availability and the requests
+ * GET /intercompany-loans/lenders?borrower=&amount= (§3.4, Owner or Finance): the borrower PT's availability and the requests
  * waiting at their final decision (the "Hitung untuk semua" default), and every OTHER active PT where the caller is
- * Owner with its "Dana tersedia" (same §1 definition), `sufficient` = available ≥ amount, and whether it designated a
+ * Owner / Finance with its "Dana tersedia" (same §1 definition), `sufficient` = available ≥ amount, and whether it designated a
  * receiving account (a repayment needs it).
  */
 export async function icLenderOptions(req: PayloadRequest, borrowerId: number, amount: number | null) {
-  if (!hasExactRole(req, 'pk-principal', borrowerId)) fail(403, 'Hanya Owner yang memerintahkan pinjaman antar-PT.')
-  const refs = await refsOf(req, ownerCompanies(req))
+  if (!hasExactRole(req, IC_INSTRUCT_ROLES, borrowerId)) fail(403, 'Pinjaman antar-PT diperintahkan oleh Owner atau Finance.')
+  const mine = icInstructCompanies(req)
+  const refs = await refsOf(req, mine)
   const bf = await fundFigures(req, borrowerId)
   const waiting = await waitingAtFinal(req, borrowerId)
   const bAcc = await designatedAccount(req, borrowerId)
   const lenders = []
-  for (const c of await activeCompanies(req, ownerCompanies(req).filter((x) => x !== borrowerId))) {
+  for (const c of await activeCompanies(req, mine.filter((x) => x !== borrowerId))) {
     const f = await fundFigures(req, c)
     const acc = await designatedAccount(req, c)
     lenders.push({
@@ -543,17 +537,21 @@ export async function icLenderOptions(req: PayloadRequest, borrowerId: number, a
   }
 }
 
-// ---------------------------------------------------------------- instruction / cancel (Owner)
+// ---------------------------------------------------------------- instruction / cancel (Owner, Finance)
 
 export type InstructInput = { borrowerCompanyId: number; lenderCompanyId: number; amount: number; dueDate?: string | null; reason: string; requestIds?: number[] }
+
+/** "Owner" / "Finance": the role the instruction / cancellation is made with (Owner first). */
+const actorLabel = (req: PayloadRequest, l: { lenderId: number; borrowerId: number }): string =>
+  hasExactRole(req, 'pk-principal', l.lenderId) && hasExactRole(req, 'pk-principal', l.borrowerId) ? 'Owner' : 'Finance'
 
 async function denied(req: PayloadRequest, field: string, reason: string, value: Record<string, unknown>, companyId?: number): Promise<void> {
   await writeAuditDetached(req, [{ action: 'access_denied', docType: IC_LOAN_DOC_TYPE, field, newValue: value, reason, ...(companyId !== undefined ? { companyId } : {}) }])
 }
 
 /**
- * POST /intercompany-loans (§3.4): the Owner's instruction. Checks in one transaction with both fund locks: the
- * Owner in both PTs (stored role), two different active PTs, the borrower's designated receiving account (400
+ * POST /intercompany-loans (§3.4): the instruction. Checks in one transaction with both fund locks: Owner or
+ * Finance in each of both PTs (stored roles, ADR 0034), two different active PTs, the borrower's designated receiving account (400
  * INTERCOMPANY_NO_ACCOUNT), amount ≤ the lender's "Dana tersedia" (409 LOAN_LENDER_INSUFFICIENT with the figure), linked
  * requests of the borrower PT that are not cancelled / rejected. Effect: `PJA/{LENDER}/…` number, status `instructed`
  * (the amount enters the lender's Komitmen = the "perintah transfer kas keluar" sitting in its Finance queue).
@@ -561,9 +559,9 @@ async function denied(req: PayloadRequest, field: string, reason: string, value:
 export async function instructIcLoan(req: PayloadRequest, input: InstructInput): Promise<IcLoan> {
   const L = input.lenderCompanyId
   const B = input.borrowerCompanyId
-  if (!(hasExactRole(req, 'pk-principal', L) && hasExactRole(req, 'pk-principal', B))) {
-    await denied(req, 'instruct', 'perintah pinjaman antar-PT hanya oleh Owner di kedua PT (ADR 0029 §3.4)', { lenderCompanyId: L, borrowerCompanyId: B })
-    fail(403, 'Hanya Owner (di PT pemberi dan PT peminjam) yang dapat memerintahkan pinjaman antar-PT.')
+  if (!(hasExactRole(req, IC_INSTRUCT_ROLES, L) && hasExactRole(req, IC_INSTRUCT_ROLES, B))) {
+    await denied(req, 'instruct', 'perintah pinjaman antar-PT hanya oleh Owner / Finance di kedua PT (ADR 0029 §3.4, ADR 0034)', { lenderCompanyId: L, borrowerCompanyId: B })
+    fail(403, 'Hanya Owner atau Finance (di PT pemberi dan PT peminjam) yang dapat memerintahkan pinjaman antar-PT.')
   }
   if (L === B) fail(400, 'PT pemberi dan PT peminjam harus berbeda.', [{ path: 'lenderCompanyId', message: 'Pilih PT lain sebagai pemberi.' }])
   if ((await activeCompanies(req, [L, B])).length !== 2) fail(400, 'PT pemberi atau peminjam tidak ditemukan / nonaktif.')
@@ -636,26 +634,33 @@ export async function instructIcLoan(req: PayloadRequest, input: InstructInput):
   await auditBoth(req, l, {
     action: 'create',
     field: 'intercompanyLoan',
-    newValue: { lenderCompanyId: L, borrowerCompanyId: B, amount: l.amount, instructionDate, dueDate, requestIds, snapshot, ownRequest: own },
+    newValue: { lenderCompanyId: L, borrowerCompanyId: B, amount: l.amount, instructionDate, dueDate, requestIds, snapshot, ownRequest: own, instructedAs: actorLabel(req, l) },
     reason: l.reason,
   })
-  const vars = baseVars(l, refs)
+  const vars = { ...baseVars(l, refs), actor: actorLabel(req, l) }
   await notify(
     req,
     'icloan.instructed',
-    [...(await holders(req, 'pk-finance', L)), ...(await holders(req, 'pk-owner', L)), ...(await holders(req, 'pk-finance', B)), ...(await holders(req, 'pk-owner', B))],
+    [
+      ...(await holders(req, 'pk-finance', L)),
+      ...(await holders(req, 'pk-owner', L)),
+      ...(await holders(req, 'pk-principal', L)),
+      ...(await holders(req, 'pk-finance', B)),
+      ...(await holders(req, 'pk-owner', B)),
+      ...(await holders(req, 'pk-principal', B)),
+    ],
     l,
     vars,
   )
   return l
 }
 
-/** POST /intercompany-loans/{id}/cancel — the Owner, reason, only while `instructed`; the reservation is released. */
+/** POST /intercompany-loans/{id}/cancel — the Owner or Finance of both PTs, reason, only while `instructed`; the reservation is released. */
 export async function cancelIcLoan(req: PayloadRequest, id: number, reason: string): Promise<IcLoan> {
   const l = await loadVisibleIcLoan(req, id, { lock: true })
-  if (!actorOf(req, l).owner) {
-    await denied(req, 'cancel', 'perintah pinjaman dibatalkan hanya oleh Owner (ADR 0029 §3.4)', { loanId: l.id }, l.lenderId)
-    fail(403, 'Hanya Owner yang dapat membatalkan perintah pinjaman antar-PT.')
+  if (!actorOf(req, l).instructor) {
+    await denied(req, 'cancel', 'perintah pinjaman dibatalkan hanya oleh Owner / Finance di kedua PT (ADR 0029 §3.4, ADR 0034)', { loanId: l.id }, l.lenderId)
+    fail(403, 'Hanya Owner atau Finance (di kedua PT) yang dapat membatalkan perintah pinjaman antar-PT.')
   }
   if (l.status !== 'instructed') fail(409, `Perintah hanya dapat dibatalkan selama menunggu pencairan (status: ${IC_LOAN_STATUS_LABELS[l.status]}).`)
   const r = await rowsOf<Raw>(
@@ -665,7 +670,7 @@ export async function cancelIcLoan(req: PayloadRequest, id: number, reason: stri
   const out = toLoan(r[0]!)
   await auditBoth(req, out, { action: 'status_change', field: 'status', oldValue: 'instructed', newValue: 'cancelled', statusFrom: 'instructed', statusTo: 'cancelled', reason })
   const refs = await refsOf(req, [l.lenderId, l.borrowerId])
-  await notify(req, 'icloan.cancelled', [...(await holders(req, 'pk-finance', l.lenderId)), ...(await holders(req, 'pk-finance', l.borrowerId)), ...(await holders(req, 'pk-owner', l.borrowerId))], out, baseVars(out, refs))
+  await notify(req, 'icloan.cancelled', [...(await holders(req, 'pk-finance', l.lenderId)), ...(await holders(req, 'pk-finance', l.borrowerId)), ...(await holders(req, 'pk-owner', l.borrowerId)), { userId: l.createdBy, companyId: l.lenderId }], out, { ...baseVars(out, refs), actor: actorLabel(req, l) })
   return out
 }
 
@@ -770,8 +775,8 @@ async function postMovement(
 }
 
 /**
- * POST /intercompany-loans/{id}/disburse (§3.5, Finance of the LENDER): G1 (executor ≠ the instruction's creator: 403,
- * audited; DB-checked), both fund locks, the lender re-check `Dana tersedia + own reservation ≥ amount` (else 409
+ * POST /intercompany-loans/{id}/disburse (§3.5, Finance of the LENDER; ADR 0034: the instruction's creator may
+ * execute it himself, audited `selfExecuted`): both fund locks, the lender re-check `Dana tersedia + own reservation ≥ amount` (else 409
  * LOAN_LENDER_INSUFFICIENT, the instruction stays and the Owner is told), paying-side and receiving-side checks, then
  * movement → KK lender (`intercompany`) → KM borrower (system) → link → `disbursed`; audit in both PTs; the Owner and
  * the borrower's Finance + Direktur get `icloan.disbursed` with the linked requests now ready for the Owner's approval.
@@ -780,10 +785,6 @@ export async function disburseIcLoan(req: PayloadRequest, id: number, input: Mov
   const l = await loadVisibleIcLoan(req, id, { lock: true })
   if (!hasRole(req, 'pk-finance', l.lenderId)) fail(403, 'Pencairan pinjaman antar-PT dicatat Finance PT pemberi.')
   if (l.status !== 'instructed') fail(409, `Pinjaman tidak menunggu pencairan (status: ${IC_LOAN_STATUS_LABELS[l.status]}).`)
-  if (userId(req) === l.createdBy) {
-    await denied(req, 'disburse', 'pencairan oleh pembuat perintah pinjaman (G1, ADR 0029 §4)', { loanId: l.id }, l.lenderId)
-    fail(403, 'Anda yang memerintahkan pinjaman ini — pencairan harus dicatat Finance lain (G1).')
-  }
   if (!input.bankRef.trim()) fail(400, 'Nomor referensi bank wajib diisi.', [{ path: 'bankRef', message: 'Wajib.' }])
   await lockFunds(req, [l.lenderId, l.borrowerId])
   const refs = await refsOf(req, [l.lenderId, l.borrowerId])
@@ -793,9 +794,9 @@ export async function disburseIcLoan(req: PayloadRequest, id: number, input: Mov
   if (availableForThis < l.amount) {
     await auditFundInsufficient(req, { docType: IC_LOAN_DOC_TYPE, docId: l.id, docNo: l.docNo }, 'disburse', { ...lf, available: availableForThis, needed: l.amount }, l.lenderId)
     const vars = { ...baseVars(l, refs), available: formatRupiah(availableForThis) }
-    const owners = [...(await holders(req, 'pk-principal', l.lenderId)), ...(await holders(req, 'pk-principal', l.borrowerId))]
+    const owners = [...(await holders(req, 'pk-principal', l.lenderId)), ...(await holders(req, 'pk-principal', l.borrowerId)), { userId: l.createdBy, companyId: l.lenderId }]
     await notifyDetached(req, (r) => notify(r, 'icloan.lender_insufficient', owners, l, vars))
-    failCoded(409, LOAN_LENDER_INSUFFICIENT, `Dana tersedia PT ${refs.get(l.lenderId)?.shortCode ?? 'pemberi'} ${formatRupiah(availableForThis)} — kurang untuk pencairan ${formatRupiah(l.amount)}. Perintah tetap menunggu; Owner diberi tahu.`, {
+    failCoded(409, LOAN_LENDER_INSUFFICIENT, `Dana tersedia PT ${refs.get(l.lenderId)?.shortCode ?? 'pemberi'} ${formatRupiah(availableForThis)} — kurang untuk pencairan ${formatRupiah(l.amount)}. Perintah tetap menunggu; pemberi perintah dan Owner diberi tahu.`, {
       lenderCompanyId: l.lenderId,
       available: availableForThis,
       needed: l.amount,
@@ -811,7 +812,7 @@ export async function disburseIcLoan(req: PayloadRequest, id: number, input: Mov
     action: 'status_change',
     field: 'status',
     oldValue: 'instructed',
-    newValue: { status: 'disbursed', movementId: posted.movementId, kkId: posted.kk.id, kkNo: posted.kk.entryNo, kmId: posted.km.id, kmNo: posted.km.entryNo, amount: l.amount, transferDate: date },
+    newValue: { status: 'disbursed', movementId: posted.movementId, kkId: posted.kk.id, kkNo: posted.kk.entryNo, kmId: posted.km.id, kmNo: posted.km.entryNo, amount: l.amount, transferDate: date, selfExecuted: userId(req) === l.createdBy },
     statusFrom: 'instructed',
     statusTo: 'disbursed',
   })

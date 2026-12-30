@@ -78,16 +78,16 @@ export function requestCommitment(r: { type: 'advance' | 'reimburse'; status: st
 
 /**
  * Indonesian message of the refusal (409 FUND_INSUFFICIENT) with the three figures. With a Pusat Biaya (2026-10-26): its
- * dana bebas only, and the way out is the Owner's inter-project loan instruction.
+ * dana bebas only, and the way out is an inter-project loan instruction (Owner; ADR 0034: also Finance / Admin).
  */
 export function fundInsufficientMessage(code: string, f: { available: number; needed: number; pbName?: string | null }): string {
   const gap = fundGap(f.needed, f.available)
   if (f.pbName) return `Dana bebas akun kas ${f.pbName} tidak cukup: tersedia ${formatRupiah(f.available)}, dibutuhkan ${formatRupiah(f.needed)}, kurang ${formatRupiah(gap)}. ${PB_WAY_OUT}`
-  return `Dana PT ${code} tidak cukup: tersedia ${formatRupiah(f.available)}, dibutuhkan ${formatRupiah(f.needed)}, kurang ${formatRupiah(gap)}. Tolak, atau minta Owner memerintahkan pinjaman antar-PT.`
+  return `Dana PT ${code} tidak cukup: tersedia ${formatRupiah(f.available)}, dibutuhkan ${formatRupiah(f.needed)}, kurang ${formatRupiah(gap)}. Tolak, atau minta Owner / Finance memerintahkan pinjaman antar-PT.`
 }
 
 /** 2026-10-26: what the final decider can do while the project's cash account is short. */
-export const PB_WAY_OUT = 'Tolak, atau Owner menginstruksikan pinjaman antar proyek ke akun ini lalu menyetujui setelah Finance mentransfernya.'
+export const PB_WAY_OUT = 'Tolak, atau Owner, Finance atau Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui setelah Finance mentransfernya.'
 
 /** Text of the disabled "Setujui" (web panel, APK decision sheet). */
 export function blockedDecisionText(gap: number, pbName?: string | null): string {

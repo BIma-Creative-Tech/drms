@@ -38,8 +38,10 @@ import { LoanCreate, LoanDecision, LoanDisburse, LoanExecute, LoanListQuery, Loa
  * ADR 0022 Pinjaman antar project. Mutations: transactional + Idempotency-Key (mandatory for the APK), 30/min per
  * user like the addendum. Role checks live in the domain service (borrower PM creates; Direktur decides, G1;
  * ADR 0031: Finance disburses a cash-backed loan; borrower PM / Finance repay — Finance only when cash moves;
- * Direktur / Finance void). 2026-10-24 (DRMS 24/10 #10–#12): borrower PM or Finance files; Direktur → Owner decide
- * (loans and repayment requests); Finance executes the transfer orders (`/execute`, legacy `/disburse`).
+ * Direktur / Finance void). 2026-10-24 (DRMS 24/10 #10–#12): borrower PM or Finance files; Finance
+ * executes the transfer orders (`/execute`, legacy `/disburse`). ADR 0034 (user 2026-12-30): borrower PM, Finance or
+ * Admin files, no approval — `/submit` and `/repayments` make a transfer order at once; Finance executes or cancels it.
+ * `/approve` / `/reject` remain for rows submitted before.
  */
 const WRITE_LIMIT: [number, number] = [30, 60_000]
 
@@ -66,7 +68,7 @@ export const listLoansEndpoint = v1({
         if (q.data.summary === undefined) return page
         // user 2026-10-19 (APK Pinjaman list): the web LoanList tiles
         const t = await loanTotals(req, await loanScope(req))
-        const totals = { pending: t.pending, amount: t.amount, repaid: t.repaid, outstanding: t.outstanding, overdueCount: t.overdueCount, overdue: t.overdue }
+        const totals = { pending: t.pending, awaitingTransfer: t.awaitingTransfer, amount: t.amount, repaid: t.repaid, outstanding: t.outstanding, overdueCount: t.overdueCount, overdue: t.overdue }
         const inbox = await loanInbox(req)
         return { ...page, summary: { totals, inboxCount: inbox.items.length + inbox.repayments.length, canCreate: (await loanProjectOptions(req)).borrowers.length > 0 } }
       }),
@@ -116,9 +118,9 @@ export const createLoanEndpoint = v1({
   rateLimit: WRITE_LIMIT,
   transactional: true,
   idempotent: true,
-  // MC4: optional body `company` = the borrower project's PT; PM or Finance IN that PT (borrower-PM / Finance check in the service)
+  // MC4: optional body `company` = the borrower project's PT; PM, Finance or Admin IN that PT (borrower-PM / office check in the service)
   handler: async ({ req, body }) =>
-    withNamedCompany(req, body.company, { roles: ['pk-pm', 'pk-finance'], refs: [{ collection: 'projects', id: body.borrowerProjectId, path: 'borrowerProjectId' }] }, async () =>
+    withNamedCompany(req, body.company, { roles: ['pk-pm', 'pk-finance', 'pk-admin'], refs: [{ collection: 'projects', id: body.borrowerProjectId, path: 'borrowerProjectId' }] }, async () =>
       detail(
         req,
         await createLoan(req, {

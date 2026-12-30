@@ -13,6 +13,10 @@
  * share ONE account (the pair is posted on it, tagged with each project). After the Owner's approval the loan is a
  * TRANSFER ORDER in Finance's "Antrian Transfer"; a repayment of a cash-backed loan is a request with the same path
  * (Direktur → Owner → transfer order → executed). A claim (`barang`) is repaid by a plain record as before.
+ * ADR 0034 (user 2026-12-30): NO approval any more — a loan and a repayment filed by the borrower PM, Finance or Admin
+ * (`pk-admin`) of the PT is APPROVED at submit and goes straight to Finance's "Antrian Transfer": Finance executes it
+ * (its own too) or cancels it with a reason. The lender account's dana bebas is checked at submit and at the transfer.
+ * The two-level code below stays only for rows submitted before the change (`pending_approval`).
  */
 
 import { formatRupiah } from '@/lib/money'
@@ -37,29 +41,37 @@ export const LOAN_KINDS = ['dana', 'barang'] as const
 export type LoanKind = (typeof LOAN_KINDS)[number]
 export const LOAN_KIND_LABELS: Record<LoanKind, string> = { dana: 'Dana', barang: 'Barang/material' }
 
-/** ADR 0031: `manual` = PM / Finance submits, Direktur → Owner approve (ADR 0022, amended 2026-10-24); `transfer` = automatic, from a transfer paid from another account. */
+/** ADR 0031: `manual` = PM / Finance / Admin files (ADR 0034: no approval); `transfer` = automatic, from a transfer paid from another account. */
 export const LOAN_ORIGINS = ['manual', 'transfer'] as const
 export type LoanOrigin = (typeof LOAN_ORIGINS)[number]
-export const LOAN_ORIGIN_LABELS: Record<LoanOrigin, string> = { manual: 'Diajukan PM / Finance', transfer: 'Otomatis dari transfer' }
+export const LOAN_ORIGIN_LABELS: Record<LoanOrigin, string> = { manual: 'Diajukan PM / Finance / Admin', transfer: 'Otomatis dari transfer' }
 
 /**
  * 2026-10-24 (#10): who filed a manual loan — the borrower project's PM or a Finance user of the PT (frozen at create).
  * 2026-10-26 (DRMS 26/10 #1): `owner` = instructed by the final decider of an expense request whose project's cash account
  * is short ("Instruksi pinjam antar proyek"): born approved, no Direktur / Owner level, linked to the request.
+ * ADR 0034: `admin` = an Admin (`pk-admin`) of the PT; Finance / Admin may instruct too (`finance` / `admin` + the request).
  */
-export const LOAN_SUBMITTER_ROLES = ['pm', 'finance', 'owner'] as const
+export const LOAN_SUBMITTER_ROLES = ['pm', 'finance', 'owner', 'admin'] as const
 export type LoanSubmitterRole = (typeof LOAN_SUBMITTER_ROLES)[number]
-export const LOAN_SUBMITTER_LABELS: Record<LoanSubmitterRole, string> = { pm: 'PM project peminjam', finance: 'Finance', owner: 'Instruksi Owner' }
+export const LOAN_SUBMITTER_LABELS: Record<LoanSubmitterRole, string> = { pm: 'PM project peminjam', finance: 'Finance', owner: 'Instruksi Owner', admin: 'Admin' }
 
-/** "Asal" of one loan: an automatic loan, else who submitted it (a legacy manual loan without role = the PM). */
-export function loanOriginLabel(origin: LoanOrigin | null | undefined, submitterRole: LoanSubmitterRole | null | undefined): string {
+const SUBMITTER_SHORT: Record<LoanSubmitterRole, string> = { pm: 'PM', finance: 'Finance', owner: 'Owner', admin: 'Admin' }
+
+/** "PM" / "Finance" / "Admin" / "Owner" (a legacy manual loan without role = the PM). */
+export const submitterShort = (role: LoanSubmitterRole | null | undefined): string => SUBMITTER_SHORT[role ?? 'pm']
+
+/**
+ * "Asal" of one loan: an automatic loan, else who submitted it; `instructed` = linked to an expense request
+ * ("Instruksi pinjam antar proyek", by the final decider — `owner` — or, ADR 0034, Finance / Admin).
+ */
+export function loanOriginLabel(origin: LoanOrigin | null | undefined, submitterRole: LoanSubmitterRole | null | undefined, instructed = false): string {
   if (origin === 'transfer') return LOAN_ORIGIN_LABELS.transfer
-  if (submitterRole === 'owner') return 'Instruksi Owner'
-  return submitterRole === 'finance' ? 'Diajukan Finance' : 'Diajukan PM'
+  return `${instructed || submitterRole === 'owner' ? 'Instruksi' : 'Diajukan'} ${submitterShort(submitterRole)}`
 }
 
 /** ADR 0031 + 2026-10-24 (#11): an approved cash-backed loan whose transfer order Finance has not executed yet. */
-export const AWAITING_DISBURSEMENT_LABEL = 'Disetujui – menunggu transfer Finance'
+export const AWAITING_DISBURSEMENT_LABEL = 'Menunggu transfer Finance'
 
 /**
  * 2026-10-24 (#10): approval levels of a manual loan and of a repayment request — 1 Direktur (`pk-owner`), 2 Owner
@@ -110,7 +122,7 @@ export const SAME_PM_NOTE = 'PM peminjam = PM pemberi'
 
 /** Status transitions performed by the service (DB trigger `pk_project_loans_guard` mirrors them). */
 export const LOAN_TRANSITIONS: Readonly<Record<LoanStatus, readonly LoanStatus[]>> = {
-  draft: ['pending_approval', 'cancelled'],
+  draft: ['approved', 'cancelled'], // ADR 0034 (the DB still accepts the former draft → pending_approval)
   pending_approval: ['approved', 'rejected', 'cancelled'],
   approved: ['partially_repaid', 'repaid', 'cancelled'],
   partially_repaid: ['repaid', 'approved'],
@@ -276,10 +288,14 @@ export type LoanActorContext = {
   isDirektur: boolean
   /** Caller holds pk-finance in the loan's PT. */
   isFinance: boolean
-  /** Caller may decide (Direktur pool, G1). */
+  /** ADR 0034: caller holds pk-admin (not Admin Staff) in the loan's PT. */
+  isAdmin: boolean
+  /** Caller may decide (Direktur pool, G1) — rows submitted before ADR 0034 only. */
   mayDecide: boolean
   /** A posted repayment exists. */
   hasRepayment: boolean
+  /** ADR 0034: a repayment order / request not executed yet exists (settled before a transferred loan is cancelled). */
+  hasOpenRepayment?: boolean
   /** ADR 0031: the loan moves cash (money between two different Pusat Biaya accounts). */
   cashBacked?: boolean
   /** ADR 0031: Finance posted the disbursement (or the automatic loan was paid with its transfer). */
@@ -290,22 +306,35 @@ export type LoanActorContext = {
   repayableAmount?: number
 }
 
-/** Actions the caller may take now (UI + service guard; the DB re-checks G1 and the transitions). */
+/**
+ * ADR 0034 — who cancels (reason required), never with a posted repayment and never an automatic loan (its transfer's void):
+ * a Draft its creator; a row still waiting for the former approval its creator, Finance or Admin; an approved loan not
+ * transferred yet (or a claim) its creator, Finance, Admin or a Direktur / Owner; a TRANSFERRED loan only Finance, while no
+ * repayment order is open — its KK / KM are reversed (service: only while the borrower account still holds the money).
+ */
+function loanCancelable(c: LoanActorContext, auto: boolean): boolean {
+  if (c.status === 'draft') return c.isCreator
+  if (c.status === 'pending_approval') return c.isCreator || c.isFinance || c.isAdmin
+  if (c.status !== 'approved' || c.hasRepayment || auto) return false
+  if (c.cashBacked && c.disbursed) return c.isFinance && c.hasOpenRepayment !== true
+  return c.isCreator || c.isFinance || c.isAdmin || c.isDirektur
+}
+
+/** Actions the caller may take now (UI + service guard; the DB re-checks the roles and the transitions). */
 export function loanAllowedActions(c: LoanActorContext): LoanAction[] {
   const out: LoanAction[] = []
   const auto = c.origin === 'transfer'
-  // 2026-10-24 (#10): the creator files while still borrower PM or Finance of the PT
-  if (c.status === 'draft' && c.isCreator && (c.isBorrowerPm || c.isFinance)) out.push('edit', 'submit')
-  if (c.isCreator && (c.status === 'draft' || c.status === 'pending_approval')) out.push('cancel')
-  // ADR 0031: a disbursed loan is settled by repayments (its cash cannot be "un-lent"); an automatic one goes with its transfer
-  else if (c.isDirektur && c.status === 'approved' && !c.hasRepayment && !auto && !(c.cashBacked && c.disbursed)) out.push('cancel')
+  const mayFile = c.isBorrowerPm || c.isFinance || c.isAdmin
+  // 2026-10-24 (#10), ADR 0034: the creator files while still borrower PM, Finance or Admin of the PT
+  if (c.status === 'draft' && c.isCreator && mayFile) out.push('edit', 'submit')
+  if (loanCancelable(c, auto)) out.push('cancel')
   if (c.status === 'pending_approval' && c.mayDecide) out.push('approve', 'reject')
   // 2026-10-24 (#11): Finance executes the transfer order (Antrian Transfer; `disburse` kept for older APKs)
   if (c.status === 'approved' && c.cashBacked && !c.disbursed && c.isFinance) out.push('disburse')
-  // #12: a cash-backed loan is repaid by a REQUEST (borrower PM / Finance → Direktur → Owner → transfer order), after the
+  // #12, ADR 0034: a repayment of a cash-backed loan is a transfer order (borrower PM / Finance / Admin file it), after the
   // disbursement and while something is not yet requested; a claim is recorded as before (Q-L7)
   const room = c.repayableAmount === undefined || c.repayableAmount > 0
-  if (LOAN_REPAYABLE.includes(c.status) && (c.isBorrowerPm || c.isFinance) && (!c.cashBacked || (c.disbursed && room))) out.push('repay')
+  if (LOAN_REPAYABLE.includes(c.status) && mayFile && (!c.cashBacked || (c.disbursed && room))) out.push('repay')
   return out
 }
 
@@ -319,14 +348,15 @@ export const mayVoidRepayment = (c: Pick<LoanActorContext, 'isDirektur' | 'isFin
 
 /**
  * `posted` = executed (cash moved) or, for a claim, recorded — the code every existing row and report already uses
- * (existing rows ARE executed repayments: no data change). A cash-backed repayment is inserted `pending_approval`.
+ * (existing rows ARE executed repayments: no data change). A cash-backed repayment is inserted `approved` (a transfer
+ * order, ADR 0034; `pending_approval` before).
  */
 export const REPAYMENT_STATUSES = ['pending_approval', 'approved', 'posted', 'void', 'rejected', 'cancelled'] as const
 export type RepaymentStatus = (typeof REPAYMENT_STATUSES)[number]
 
 export const REPAYMENT_STATUS_LABELS: Record<RepaymentStatus, string> = {
   pending_approval: 'Menunggu persetujuan',
-  approved: 'Disetujui – menunggu transfer Finance',
+  approved: 'Menunggu transfer Finance',
   posted: 'Tercatat',
   void: 'Dibatalkan (void)',
   rejected: 'Ditolak',
@@ -358,24 +388,25 @@ export type RepaymentActorContext = {
   isCreator: boolean
   isDirektur: boolean
   isFinance: boolean
+  isAdmin: boolean
   /** Caller may decide the current level (`mayDecideLevel`). */
   mayDecide: boolean
   cashBacked: boolean
 }
 
 /**
- * Row actions of a repayment: decide the current level; the submitter cancels while pending; an approved order is
- * executed by Finance (the submitter may execute his own: no Finance self-guard on loans, audited) or cancelled by
- * Finance / the submitter; a posted one is voided (`mayVoidRepayment`).
+ * Row actions of a repayment: a transfer order is executed by Finance (the submitter may execute his own: no Finance
+ * self-guard on loans, audited) or cancelled with a reason by Finance / Admin / the submitter / a Direktur or Owner; a
+ * posted one is voided (`mayVoidRepayment`). A row submitted before ADR 0034 may still be decided at its level.
  */
 export function repaymentAllowedActions(c: RepaymentActorContext): RepaymentAction[] {
   const out: RepaymentAction[] = []
   if (c.status === 'pending_approval') {
     if (c.mayDecide) out.push('approve', 'reject')
-    if (c.isCreator) out.push('cancel')
+    if (c.isCreator || c.isFinance || c.isAdmin) out.push('cancel')
   } else if (c.status === 'approved') {
     if (c.isFinance) out.push('execute')
-    if (c.isFinance || c.isCreator) out.push('cancel')
+    if (c.isFinance || c.isAdmin || c.isCreator || c.isDirektur) out.push('cancel')
   } else if (c.status === 'posted' && mayVoidRepayment(c)) out.push('void')
   return out
 }
@@ -439,4 +470,4 @@ export function instructAmountError(amount: unknown, c: { min: number; max: numb
 }
 
 /** Reason stored on the loan: the instructor's note + the request it covers. */
-export const instructedLoanReason = (note: string, requestNo: string): string => `${note.trim()} (instruksi Owner untuk pengajuan ${requestNo})`.slice(0, REASON_MAX)
+export const instructedLoanReason = (note: string, requestNo: string, by: LoanSubmitterRole = 'owner'): string => `${note.trim()} (instruksi ${submitterShort(by)} untuk pengajuan ${requestNo})`.slice(0, REASON_MAX)

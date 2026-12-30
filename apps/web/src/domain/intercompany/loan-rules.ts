@@ -1,7 +1,7 @@
 /**
  * ADR 0029 §3 "Pinjaman antar-PT" (`PJA/{LENDER}/{YY}{MM}/{seq}`) — pure vocabulary, transitions and arithmetic (no
- * Payload import: unit-tested, bundled by the OpenAPI generator). The Owner instructs (his instruction is the decision,
- * no further approval); Finance of the LENDER executes the disbursement (KK in the lender, automatic KM in the borrower,
+ * Payload import: unit-tested, bundled by the OpenAPI generator). The Owner or (ADR 0034) Finance instructs, holding the
+ * role in both PTs (the instruction is the decision, no further approval); Finance of the LENDER executes the disbursement (KK in the lender, automatic KM in the borrower,
  * paired in `intercompany_links` — the ADR 0028 mechanism); Finance of the BORROWER records repayments (no approval,
  * partial allowed, fund-checked, the Owner is notified). No interest; due date required (default 30 days); overdue is
  * derived (daily reminder). DB guards: migration 20261015_100200 (pk_icl_guard, pk_icl_transfer_guard, pk_icl_consistency).
@@ -41,8 +41,7 @@ export function icLoanDestination(acc: { bankName: string | null; accountNo: str
 }
 
 /**
- * Who reads `destination`: the readers of the disbursement queue item — Finance of the LENDER (the instruction's
- * creator included: the queue shows it to him with `canDisburse` false) while the loan waits for its disbursement.
+ * Who reads `destination`: the readers of the disbursement queue item — Finance of the LENDER while the loan waits for its disbursement.
  * Afterwards the movement's `toAccount` shows the account actually paid.
  */
 export function seesIcLoanDestination(status: IcLoanStatus, financeOfLender: boolean): boolean {
@@ -120,19 +119,17 @@ export const IC_LOAN_ACTIONS = ['cancel', 'disburse', 'void_disbursement', 'repa
 export type IcLoanAction = (typeof IC_LOAN_ACTIONS)[number]
 
 export type IcLoanActor = {
-  /** STORED pk-principal in both PTs (the Owner). */
-  owner: boolean
+  /** STORED pk-principal or pk-finance in each of both PTs (ADR 0034: whoever may instruct may cancel). */
+  instructor: boolean
   financeLender: boolean
   financeBorrower: boolean
-  /** The caller created the instruction (G1: never the disbursement). */
-  creator: boolean
 }
 
-/** ADR 0029 §4 role table → the actions of the caller on a loan in `status`. */
+/** ADR 0029 §4 role table (ADR 0034: the instructor may execute his own disbursement as Finance of the lender) → the actions of the caller on a loan in `status`. */
 export function icLoanAllowedActions(status: IcLoanStatus, repaidTotal: number, a: IcLoanActor): IcLoanAction[] {
   const out: IcLoanAction[] = []
-  if (status === 'instructed' && a.owner) out.push('cancel')
-  if (status === 'instructed' && a.financeLender && !a.creator) out.push('disburse')
+  if (status === 'instructed' && a.instructor) out.push('cancel')
+  if (status === 'instructed' && a.financeLender) out.push('disburse')
   if (status === 'disbursed' && repaidTotal === 0 && a.financeLender) out.push('void_disbursement')
   if ((status === 'disbursed' || status === 'partially_repaid') && a.financeBorrower) out.push('repay')
   if ((status === 'partially_repaid' || status === 'repaid') && a.financeBorrower) out.push('void_repayment')
@@ -159,12 +156,12 @@ export type IcLoanEvent = 'icloan.instructed' | 'icloan.lender_insufficient' | '
 
 /** Default texts (editable as `notification-templates` rows of the same event). Placeholders below. */
 export const IC_LOAN_NOTIFY_DEFAULTS: Record<IcLoanEvent, { title: string; body: string }> = {
-  'icloan.instructed': { title: 'Perintah pinjaman antar-PT: {docNo}', body: 'Owner memerintahkan PT {lender} meminjamkan {amount} ke PT {borrower} (jatuh tempo {dueDate}). Finance PT {lender} mencairkan dari Antrian Transfer.' },
+  'icloan.instructed': { title: 'Perintah pinjaman antar-PT: {docNo}', body: '{actor} memerintahkan PT {lender} meminjamkan {amount} ke PT {borrower} (jatuh tempo {dueDate}). Finance PT {lender} mencairkan dari Antrian Transfer.' },
   'icloan.lender_insufficient': { title: 'Dana PT {lender} tidak cukup: {docNo}', body: 'Pencairan pinjaman {docNo} ({amount}) ditolak: dana tersedia PT {lender} {available}. Batalkan dan perintahkan dari PT lain, atau tunggu.' },
   'icloan.disbursed': { title: 'Dana pinjaman antar-PT masuk: {docNo}', body: 'Dana pinjaman {docNo} {amount} dari PT {lender} masuk di PT {borrower}.{requests}' },
   'icloan.disbursement_voided': { title: 'Pencairan pinjaman antar-PT dibatalkan: {docNo}', body: 'Pencairan pinjaman {docNo} {amount} (PT {lender} → PT {borrower}) di-void; dana tersedia PT {borrower} sekarang {available}.' },
   'icloan.repaid': { title: 'Pengembalian pinjaman antar-PT: {docNo}', body: 'PT {borrower} mengembalikan {payment} untuk pinjaman {docNo} ke PT {lender}. Sisa {outstanding}.' },
-  'icloan.cancelled': { title: 'Perintah pinjaman dibatalkan: {docNo}', body: 'Perintah pinjaman {docNo} (PT {lender} → PT {borrower}, {amount}) dibatalkan Owner.' },
+  'icloan.cancelled': { title: 'Perintah pinjaman dibatalkan: {docNo}', body: 'Perintah pinjaman {docNo} (PT {lender} → PT {borrower}, {amount}) dibatalkan {actor}.' },
   'icloan.overdue': { title: 'Pinjaman antar-PT terlambat: {docNo}', body: 'Pinjaman {docNo} (PT {lender} → PT {borrower}) lewat jatuh tempo {dueDate} ({days} hari). Sisa {outstanding}.' },
 }
 

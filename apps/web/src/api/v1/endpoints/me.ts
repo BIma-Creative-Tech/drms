@@ -5,6 +5,7 @@ import { appSettings, companyById, settings } from '@/domain/companies'
 import { isNoApprovalRule } from '@/domain/expense/decision'
 import { mayFileIntercompany } from '@/domain/expense/drafts'
 import { loadActiveRules } from '@/domain/expense/snapshot'
+import { icInstructCapability } from '@/domain/intercompany/instruct-access'
 import { resolveDisplayName } from '@/domain/user-display-name'
 import { privacyStatusOf } from '@/legal/privacy-notice'
 import { DEFAULT_TZ } from '@/lib/time'
@@ -59,12 +60,12 @@ export function meCapabilities(
   roles: readonly Role[],
   opts: { fieldReportsEnabled?: boolean; company?: number; fundCheckEnabled?: boolean } = {},
 ) {
-  // ADR 0029: the Owner (STORED pk-principal) instructs inter-PT loans; Finance executes the disbursement (lender PT)
+  // ADR 0029 / 0034: the Owner, or Finance of more than one PT, instructs inter-PT loans; Finance executes the disbursement (lender PT)
   const stored = opts.company !== undefined ? exactRolesIn(req, opts.company) : exactRolesOf(req.user)
   return {
     ...capabilitiesOf(roles, { fieldReportsEnabled: opts.fieldReportsEnabled }),
     intercompanyPayment: mayFileIntercompany(req, opts.company),
-    instructIntercompanyLoan: stored.includes('pk-principal'),
+    instructIntercompanyLoan: icInstructCapability(req, opts.company),
     disburseIntercompanyLoan: stored.includes('pk-finance'),
     fundCheckEnabled: opts.fundCheckEnabled === true,
     // ADR 0032: "Absenkan karyawan" — PM (team members at team locations) or Admin Staff (any employee of the PT)

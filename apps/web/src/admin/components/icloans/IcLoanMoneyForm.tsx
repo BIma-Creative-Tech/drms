@@ -20,7 +20,7 @@ import { WrapSelect } from '../WrapSelect'
  * account (the paying PT's active accounts; DRMS 24/10: no site exclusion), date + time of the bank proof, bank reference and the proof upload
  * (media-transfer-proofs first, then the action with its id). A 409 CASH_OVERDRAFT_CONFIRM_REQUIRED opens the app
  * dialog; "Tetap simpan" re-sends the same body + `confirmOverdraft` (one Idempotency-Key per body). The server
- * re-checks role, G1, the fund check and both PTs' lock dates.
+ * re-checks role, the fund check and both PTs' lock dates.
  * DRMS 24/10: confirmation popup (the loan of the surrounding DocSummaryProvider + akun, nominal, waktu, referensi)
  * before the upload, result popup after (the overdraft dialog stays in between when the server asks).
  */

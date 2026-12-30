@@ -110,6 +110,8 @@ import * as migration_20261026_100000_d2610_owner_loan_enums from './20261026_10
 import * as migration_20261026_100100_d2610_owner_loan_schema from './20261026_100100_d2610_owner_loan_schema';
 import * as migration_20261026_100200_d2610_owner_loan_guard from './20261026_100200_d2610_owner_loan_guard';
 import * as migration_20261103_100000_d0311_transfer_proof from './20261103_100000_d0311_transfer_proof';
+import * as migration_20261230_100000_d3012_loan_direct_enums from './20261230_100000_d3012_loan_direct_enums';
+import * as migration_20261230_100100_d3012_loan_direct_guard from './20261230_100100_d3012_loan_direct_guard';
 
 export const migrations = [
   {
@@ -671,5 +673,15 @@ export const migrations = [
     up: migration_20261103_100000_d0311_transfer_proof.up,
     down: migration_20261103_100000_d0311_transfer_proof.down,
     name: '20261103_100000_d0311_transfer_proof',
+  },
+  {
+    up: migration_20261230_100000_d3012_loan_direct_enums.up,
+    down: migration_20261230_100000_d3012_loan_direct_enums.down,
+    name: '20261230_100000_d3012_loan_direct_enums',
+  },
+  {
+    up: migration_20261230_100100_d3012_loan_direct_guard.up,
+    down: migration_20261230_100100_d3012_loan_direct_guard.down,
+    name: '20261230_100100_d3012_loan_direct_guard',
   },
 ];

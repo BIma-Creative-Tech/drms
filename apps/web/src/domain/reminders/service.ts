@@ -281,12 +281,14 @@ async function aftersalesFollowup(run: Run) {
 
 /**
  * ADR 0022 Q-L6: approved / partially repaid loans of the PT whose due date lies before today (PT clock) and that still
- * have an outstanding balance ("Terlambat", derived) → the borrower project's PM + the PT's Direktur, once per day.
+ * have an outstanding balance ("Terlambat", derived) → the borrower project's PM + the PT's Direktur, Owner,
+ * Finance and Admin (ADR 0034: they file and settle the repayments), once per day.
  * Archived borrower projects produce nothing (like the other rules).
  */
 async function loanOverdue(run: Run) {
   const { req, s, date } = run
-  const owners = await roleHolders(req, 'pk-owner', s.companyId)
+  const office = new Set<number>()
+  for (const role of ['pk-owner', 'pk-finance', 'pk-admin'] as const) for (const u of await roleHolders(req, role, s.companyId)) office.add(u)
   const rows = await q<{ id: number; doc_no: string | null; amount: string; repaid_total: string; due_date: string; status: string; pm_id: number | null; lcode: string; lname: string; bcode: string; bname: string }>(
     req,
     sql`SELECT l.id, l.doc_no, l.amount, l.repaid_total, l.due_date, l.status::text AS status, pb.pm_id, pl.code AS lcode, pl.name AS lname, pb.code AS bcode, pb.name AS bname
@@ -300,7 +302,7 @@ async function loanOverdue(run: Run) {
     const loan = { id: Number(r.id), docNo: r.doc_no, amount: Number(r.amount), repaidTotal: Number(r.repaid_total), dueDate: r.due_date }
     const days = daysOverdue({ status: r.status as 'approved', dueDate: r.due_date, outstanding: loan.amount - loan.repaidTotal }, date)
     const vars = loanVars(loan, { id: 0, code: r.lcode, name: r.lname }, { id: 0, code: r.bcode, name: r.bname }, { days: String(days) })
-    await run.deliver('loan_overdue', `loan:${r.id}`, date, [...(r.pm_id ? [Number(r.pm_id)] : []), ...owners], async (userIds) => {
+    await run.deliver('loan_overdue', `loan:${r.id}`, date, [...(r.pm_id ? [Number(r.pm_id)] : []), ...office], async (userIds) => {
       const m: Msg = { title: renderLoanText(t.title, vars), body: renderLoanText(t.body, vars), docType: 'project_loan', docId: String(r.id), docNo: r.doc_no }
       await inApp(req, REMINDER_EVENTS.loan_overdue, userIds, m, s.companyId)
       return m

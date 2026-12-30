@@ -226,7 +226,7 @@ export async function TransferQueue(props: AdminViewServerProps) {
       {items.length > 0 ? <Pager id="antrian-transfer" path="/admin/antrian-transfer" sp={props.searchParams} page={page} unit="pengajuan" /> : null}
       </Panel>
       <style>{KAS_STYLE}</style>
-      {/* DRMS 24/10 #11/#12: transfer orders of inter-project loans (disbursements + repayments approved by the Owner) */}
+      {/* DRMS 24/10 #11/#12: transfer orders of inter-project loans (disbursements + repayments; ADR 0034: no approval before) */}
       <LoanTransferOrderSection req={req} companyIds={ptIds.length ? ptIds : undefined} />
       {/* ADR 0029 §3.5: "Pencairan pinjaman antar-PT" — instructed loans whose lender is a PT where the caller is Finance */}
       <IcLoanQueueSection req={req} />

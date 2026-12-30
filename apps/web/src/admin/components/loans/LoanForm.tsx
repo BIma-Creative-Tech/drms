@@ -13,8 +13,8 @@ import { WrapSelect } from '../WrapSelect'
 
 /**
  * ADR 0022: PM form of an inter-project loan ("Pinjaman antar project") — project peminjam (projects the caller is
- * PM of; DRMS 24/10 #10: for Finance every open project of its PTs), project pemberi (open projects of the SAME PT), jenis (Dana / Barang/material), nilai (Rupiah), alasan,
- * tanggal pinjaman (default today, not future) and jatuh tempo (required, ≥ tanggal pinjaman). "Ajukan ke Direktur"
+ * PM of; for Finance / Admin every open project of their PTs), project pemberi (open projects of the SAME PT), jenis (Dana / Barang/material), nilai (Rupiah), alasan,
+ * tanggal pinjaman (default today, not future) and jatuh tempo (required, ≥ tanggal pinjaman). "Ajukan pinjaman"
  * creates + submits in one call (POST /api/v1/project-loans {submit:true}); "Simpan draft" keeps a Draft. Edit mode
  * PATCHes a Draft (borrower fixed). Inline errors under each field (server errors mapped by path); one
  * Idempotency-Key per content version.
@@ -68,7 +68,7 @@ export function LoanForm({ borrowers, lenders, today, initialBorrower, edit }: {
     setError(null)
     if (Object.keys(e).length > 0) return
     // DRMS 24/10: confirmation popup before, result popup after
-    const action = mode === 'submit' ? 'Ajukan ke Direktur' : edit ? 'Simpan perubahan' : 'Simpan draft'
+    const action = mode === 'submit' ? 'Ajukan pinjaman' : edit ? 'Simpan perubahan' : 'Simpan draft'
     const proj = (x: LoanProjectOpt | undefined) => (x ? `${x.code} ${x.name}` : null)
     const yes = await confirmAction({
       title: confirmTitle(action, 'pinjaman antar project'),
@@ -80,6 +80,8 @@ export function LoanForm({ borrowers, lenders, today, initialBorrower, edit }: {
         ['Tanggal pinjaman', loanDate],
         ['Jatuh tempo', dueDate],
       ],
+      // ADR 0034: no approval — Finance's Antrian Transfer at once
+      description: mode === 'submit' ? (kind === 'dana' ? 'Tanpa persetujuan: pinjaman langsung masuk Antrian Transfer Finance.' : 'Tanpa persetujuan: pinjaman barang langsung tercatat, tanpa transaksi kas.') : undefined,
       confirmLabel: confirmLabel(action),
     })
     if (!yes) return
@@ -103,13 +105,13 @@ export function LoanForm({ borrowers, lenders, today, initialBorrower, edit }: {
           return
         }
       }
-      showResult({ ok: true, title: successTitle(action, saved.docNo ?? 'pinjaman antar project'), message: mode === 'submit' ? 'Pinjaman diajukan; Direktur dinotifikasi.' : 'Draft pinjaman tersimpan.' })
+      showResult({ ok: true, title: successTitle(action, saved.docNo ?? 'pinjaman antar project'), message: mode === 'submit' ? kind === 'dana' ? 'Pinjaman diajukan dan diteruskan ke Finance (Antrian Transfer).' : 'Pinjaman barang tercatat.' : 'Draft pinjaman tersimpan.' })
       router.push(`/admin/pinjaman/detail/${id}?${mode === 'submit' ? 'diajukan' : 'tersimpan'}=1`)
       router.refresh()
     } catch {
       const msg = 'Gagal menghubungi server. Coba lagi — permintaan yang sama tidak akan tercatat dua kali.'
       setError(msg)
-      showResult({ ok: false, title: failureTitle(mode === 'submit' ? 'Ajukan ke Direktur' : edit ? 'Simpan perubahan' : 'Simpan draft'), message: msg })
+      showResult({ ok: false, title: failureTitle(mode === 'submit' ? 'Ajukan pinjaman' : edit ? 'Simpan perubahan' : 'Simpan draft'), message: msg })
     } finally {
       setBusy(null)
     }
@@ -159,7 +161,7 @@ export function LoanForm({ borrowers, lenders, today, initialBorrower, edit }: {
               </option>
             ))}
           </WrapSelect>
-          {err('borrowerProjectId') ?? <p className="help">Project yang memakai dana / barang (Anda PM-nya, atau Finance PT-nya).</p>}
+          {err('borrowerProjectId') ?? <p className="help">Project yang memakai dana / barang (Anda PM-nya, atau Finance / Admin PT-nya).</p>}
         </div>
         <div className="pk-fld">
           <label htmlFor={`${uid}-l`}>Project pemberi pinjaman{req}</label>
@@ -282,7 +284,7 @@ export function LoanForm({ borrowers, lenders, today, initialBorrower, edit }: {
             </p>
           ) : (
             <p id={`${uid}-rh`} className="help">
-              Untuk apa dana / barang dipakai dan bagaimana dikembalikan. Dibaca Direktur, Owner dan PM project pemberi.
+              Untuk apa dana / barang dipakai dan bagaimana dikembalikan. Dibaca Finance, Direktur, Owner dan PM project pemberi.
             </p>
           )}
         </div>
@@ -294,7 +296,7 @@ export function LoanForm({ borrowers, lenders, today, initialBorrower, edit }: {
       ) : null}
       <div className="pk-kact">
         <button type="submit" className="pk-kbtn primary" disabled={busy !== null} data-pk-action="loan-submit">
-          {busy === 'submit' ? 'Mengajukan…' : 'Ajukan ke Direktur'}
+          {busy === 'submit' ? 'Mengajukan…' : 'Ajukan pinjaman'}
         </button>
         <button type="button" className="pk-kbtn" disabled={busy !== null} onClick={() => void send('draft')} data-pk-action="loan-draft">
           {busy === 'draft' ? 'Menyimpan…' : edit ? 'Simpan perubahan' : 'Simpan draft'}

@@ -141,7 +141,7 @@ describe('d2210 / d2610: fund check of a mapped project = its Pusat Biaya only',
     c3 = await request(pC, 1 * JT)
     const d = await ok(api('GET', `${E}/${c3}`, direktur))
     expect(d.fundCheck).toMatchObject({ status: 'insufficient', blocked: true, route: 'short', routeText: null, gap: 1 * JT, projectLoans: [], projectLoanPending: false })
-    expect(d.fundCheck.blockedText).toBe('Dana bebas akun kas CSR Contoh C tidak cukup — kurang Rp 1.000.000. Tolak, atau Owner menginstruksikan pinjaman antar proyek ke akun ini lalu menyetujui setelah Finance mentransfernya.')
+    expect(d.fundCheck.blockedText).toBe('Dana bebas akun kas CSR Contoh C tidak cukup — kurang Rp 1.000.000. Tolak, atau Owner, Finance atau Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui setelah Finance mentransfernya.')
     expect(d.allowedActions).toContain('instruct_project_loan')
     expect(d.allowedActions).not.toContain('instruct_loan')
     const inbox = await ok(api('GET', '/api/v1/approvals/inbox', direktur))

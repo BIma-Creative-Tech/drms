@@ -8,6 +8,7 @@ import { companyRefs, membersWithRole } from '@/domain/companies'
 import { isNoApproval, isNoApprovalRule } from '@/domain/expense/decision'
 import { lastLevel, type ApprovalSnapshot } from '@/domain/expense/rules'
 import { loadActiveRules } from '@/domain/expense/snapshot'
+import { mayInstructIcLoan } from '@/domain/intercompany/instruct-access'
 import { icLoanStatusLabel } from '@/domain/intercompany/loan-rules'
 import { loanStatusLabel, type LoanStatus } from '@/domain/loans/rules'
 import { notificationTemplate, pushEnabled } from '@/domain/notifications'
@@ -46,6 +47,8 @@ import {
  * Direktur role as an effective role).
  */
 export const FUND_VIEW_ROLES: readonly Role[] = ['pk-finance', 'pk-owner']
+/** ADR 0034: the fund panel of a waiting request also for Admin (he reads Kas already) — he may instruct the project loan. */
+export const FUND_PANEL_ROLES: readonly Role[] = [...FUND_VIEW_ROLES, 'pk-admin']
 
 const n = (v: unknown): number => Number(v ?? 0)
 
@@ -385,7 +388,7 @@ async function loansOfRequest(req: PayloadRequest, requestId: number): Promise<F
  * decision (any step — the Direktur sees it read-only, "cek akhir di Owner") or is the Owner's own Draft. null for
  * everyone else / any other status. `instructLoan` = the caller may order an inter-PT loan from here (Owner of the PT,
  * short, request without a mapped project). 2026-10-26: `instructProjectLoan` = the caller takes the final decision now
- * (`decides`: approve / acknowledge in its allowed actions), the project's cash account is short (switch on) and no
+ * (`decides`: approve / acknowledge in its allowed actions) or, ADR 0034, is Finance / Admin of the PT; the project's cash account is short (switch on) and no
  * instructed inter-project loan waits for Finance — the "Instruksi pinjam antar proyek" button.
  */
 export async function fundPanel(
@@ -394,7 +397,7 @@ export async function fundPanel(
   opts: { decides?: boolean } = {},
 ): Promise<{ panel: FundPanel; instructLoan: boolean; instructProjectLoan: boolean } | null> {
   const companyId = relId(doc.company)
-  if (companyId === undefined || !hasRole(req, FUND_VIEW_ROLES, companyId)) return null
+  if (companyId === undefined || !hasRole(req, FUND_PANEL_ROLES, companyId)) return null
   const draftOwner = await ownerDraft(req, doc, companyId)
   if (!panelApplies({ status: doc.status, ownerDraft: draftOwner })) return null
   const snap = doc.approvalSnapshot ?? null
@@ -439,8 +442,9 @@ export async function fundPanel(
       projectLoanPending: pendingLoan !== null,
     },
     // ADR 0029 §3.4: an inter-PT loan lands on the PT's receiving account — it cannot cover a project's own account
-    instructLoan: gap > 0 && pb === null && hasExactRole(req, 'pk-principal', companyId),
-    instructProjectLoan: blocked && pb !== null && pendingLoan === null && opts.decides === true,
+    // ADR 0034: also Finance holding the role in another PT too
+    instructLoan: gap > 0 && pb === null && (hasExactRole(req, 'pk-principal', companyId) || mayInstructIcLoan(req, companyId)),
+    instructProjectLoan: blocked && pb !== null && pendingLoan === null && doc.status !== 'draft' && (opts.decides === true || hasRole(req, ['pk-finance', 'pk-admin'], companyId)),
   }
 }
 

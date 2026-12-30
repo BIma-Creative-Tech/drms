@@ -221,12 +221,12 @@ export const MODULES: readonly ModuleDef[] = [
           { collection: 'settlements' },
         ],
       },
-      // ADR 0022: inter-project loans (PM submits, Direktur approves; Direktur / Admin / Finance / PM only)
+      // ADR 0022: inter-project loans (ADR 0034: PM / Finance / Admin files, no approval, Finance transfers; Direktur / Admin / Finance / PM only)
       {
         label: 'Pinjaman',
         items: [
           { view: '/pinjaman', label: 'Pinjaman antar project', roles: OFFICE_PM_ADMIN, navKey: 'pinjaman' },
-          // ADR 0029: inter-PT loans (Owner instructs, Finance of the lender disburses, Finance of the borrower repays)
+          // ADR 0029: inter-PT loans (Owner / Finance instructs, Finance of the lender disburses, Finance of the borrower repays)
           { view: '/pinjaman-antar-pt', label: 'Pinjaman antar-PT', roles: ['pk-owner', 'pk-finance', 'pk-admin'], navKey: 'pinjaman-antar-pt' },
           { collection: 'project-loans', label: 'Data pinjaman' },
           { collection: 'project-loan-repayments', label: 'Data pengembalian pinjaman' },

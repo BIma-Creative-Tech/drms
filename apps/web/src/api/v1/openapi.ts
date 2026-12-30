@@ -282,7 +282,7 @@ export function buildOpenApiDocument(version: string) {
     method: 'get',
     path: '/expense-requests/{id}/project-loan-lenders',
     summary:
-      'DRMS 26/10 #1 "Instruksi pinjam antar proyek" (ADR 0031 amendment 2026-10-26): the request\'s project cash account (dana bebas, shortfall = minAmount), the lender candidates (open projects of the same PT with their own account\'s dana bebas; no account / inactive / the borrower\'s account / below minAmount → eligible false + reason), the instructed loan waiting for Finance, `canInstruct` (the final decider while short, fund check on). Kas roles of the request\'s PT (Finance / Direktur / Owner) else 403; a request without a mapped project → 409',
+      'DRMS 26/10 #1 "Instruksi pinjam antar proyek" (ADR 0031 amendment 2026-10-26): the request\'s project cash account (dana bebas, shortfall = minAmount), the lender candidates (open projects of the same PT with their own account\'s dana bebas; no account / inactive / the borrower\'s account / below minAmount → eligible false + reason), the instructed loan waiting for Finance, `canInstruct` (the final decider or — ADR 0034 — Finance / Admin of the PT, while the request waits at its final decision and is short, fund check on). Finance / Admin / Direktur / Owner of the request\'s PT else 403; a request without a mapped project → 409',
     security,
     request: { headers: deviceHeader, params: idParams('id') },
     responses: res(200, 'Instruction data', L.ProjectLoanInstructionInfo, [401, 403, 404, 409, 426]),
@@ -291,7 +291,7 @@ export function buildOpenApiDocument(version: string) {
     method: 'post',
     path: '/expense-requests/{id}/project-loan',
     summary:
-      'DRMS 26/10 #1: the final decider of a request whose project cash account is short instructs an inter-project loan (lender project + its account → the request\'s project + account), born APPROVED (submitterRole owner, no Direktur / Owner level, audited approve/ownerInstruction), a transfer order in Antrian Transfer (Finance notified). Shortfall ≤ amount ≤ the lender account\'s dana bebas, both re-checked under the PT fund lock (409 FUND_INSUFFICIENT / 400). Not the final decider → 403 (audited access_denied); a loan already waits / not short / not at the final step → 409. The request stays waiting; it is approved normally after Finance executed the transfer (the instructor is notified, event project_loan.request_ready). 201 + the request detail',
+      'DRMS 26/10 #1: the final decider (ADR 0034: or Finance / Admin of the PT) of a request whose project cash account is short instructs an inter-project loan (lender project + its account → the request\'s project + account), born APPROVED (submitterRole owner / finance / admin, no Direktur / Owner level, audited approve/ownerInstruction), a transfer order in Antrian Transfer (Finance notified). Shortfall ≤ amount ≤ the lender account\'s dana bebas, both re-checked under the PT fund lock (409 FUND_INSUFFICIENT / 400). None of them → 403 (audited access_denied); a loan already waits / not short / not at the final step → 409. The request stays waiting; it is approved normally after Finance executed the transfer (the final decider is notified, event project_loan.request_ready). 201 + the request detail',
     security,
     request: { headers: idem, params: idParams('id'), body: jsonBody(L.ProjectLoanInstruct) },
     responses: res(201, 'Request after the instruction', F.ExpenseRequestDetail, [400, 401, 403, 404, 409, 422, 426, 429]),

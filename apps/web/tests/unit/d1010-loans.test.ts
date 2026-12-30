@@ -27,16 +27,17 @@ import { notificationHref } from '@/domain/notifications'
 /** ADR 0022 Pinjaman antar project — pure rules (statuses, input, arithmetic, G1 pool, actions), contract, numbering. */
 const TODAY = '2026-10-11'
 const ok = { lenderProjectId: 1, borrowerProjectId: 2, kind: 'dana', amount: 5_000_000, reason: 'Termin belum cair', loanDate: TODAY, dueDate: '2026-11-11' }
-const ctx = (over: Partial<LoanActorContext> = {}): LoanActorContext => ({ status: 'draft', isCreator: false, isBorrowerPm: false, isDirektur: false, isFinance: false, mayDecide: false, hasRepayment: false, ...over })
+const ctx = (over: Partial<LoanActorContext> = {}): LoanActorContext => ({ status: 'draft', isCreator: false, isBorrowerPm: false, isDirektur: false, isFinance: false, isAdmin: false, mayDecide: false, hasRepayment: false, ...over })
 
 describe('status machine (DB guard pk_project_loans_guard mirrors it)', () => {
-  it('transitions table: Draft → Menunggu → Disetujui → Sebagian kembali ⇄ Lunas; Ditolak / Dibatalkan terminal', () => {
-    expect(LOAN_TRANSITIONS.draft).toEqual(['pending_approval', 'cancelled'])
+  it('transitions table: Draft → Disetujui (ADR 0034, no approval) → Sebagian kembali ⇄ Lunas; Ditolak / Dibatalkan terminal', () => {
+    expect(LOAN_TRANSITIONS.draft).toEqual(['approved', 'cancelled'])
     expect(LOAN_TRANSITIONS.pending_approval).toEqual(['approved', 'rejected', 'cancelled'])
     expect(canTransition('approved', 'repaid')).toBe(true)
     expect(canTransition('repaid', 'partially_repaid')).toBe(true) // void of a repayment
     expect(canTransition('partially_repaid', 'cancelled')).toBe(false) // repayment exists
-    expect(canTransition('draft', 'approved')).toBe(false)
+    expect(canTransition('draft', 'approved')).toBe(true)
+    expect(canTransition('draft', 'pending_approval')).toBe(false)
     expect(LOAN_STATUSES.filter(isTerminal)).toEqual(['rejected', 'cancelled'])
   })
 
@@ -106,12 +107,12 @@ describe('G1 pool (ADR 0022 §4, ADR 0021 "Utamakan Direktur lain")', () => {
 })
 
 describe('allowed actions (server-driven buttons, web = APK)', () => {
-  it('creator PM: edit / submit / cancel in Draft, cancel while waiting; nothing after the decision', () => {
+  it('creator PM: edit / submit / cancel in Draft, cancel until the transfer', () => {
     expect(loanAllowedActions(ctx({ isCreator: true, isBorrowerPm: true }))).toEqual(['edit', 'submit', 'cancel'])
     expect(loanAllowedActions(ctx({ isCreator: true, isBorrowerPm: false }))).toEqual(['cancel']) // no longer PM: may only cancel
     expect(loanAllowedActions(ctx({ isCreator: true, isFinance: true }))).toEqual(['edit', 'submit', 'cancel']) // 2026-10-24: Finance files too
     expect(loanAllowedActions(ctx({ status: 'pending_approval', isCreator: true, isBorrowerPm: true }))).toEqual(['cancel'])
-    expect(loanAllowedActions(ctx({ status: 'approved', isCreator: true, isBorrowerPm: true }))).toEqual(['repay'])
+    expect(loanAllowedActions(ctx({ status: 'approved', isCreator: true, isBorrowerPm: true }))).toEqual(['cancel', 'repay'])
   })
   it('Direktur: approve / reject while waiting; cancel an approved loan only without repayment', () => {
     expect(loanAllowedActions(ctx({ status: 'pending_approval', isDirektur: true, mayDecide: true }))).toEqual(['approve', 'reject'])

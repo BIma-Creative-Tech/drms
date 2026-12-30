@@ -1,8 +1,9 @@
 import type { Endpoint } from 'payload'
 
-import { hasRole, membershipsOf } from '@/access/roles'
+import { hasRole } from '@/access/roles'
 import { today } from '@/domain/expense/common'
 import { FUND_VIEW_ROLES, fundAvailability } from '@/domain/fundcheck/service'
+import { icInstructCompanies } from '@/domain/intercompany/instruct-access'
 import { icLoanPositions, icLoanReportScope } from '@/domain/intercompany/loan-report'
 import { IC_LOAN_STATUSES, type IcLoanStatus } from '@/domain/intercompany/loan-rules'
 import {
@@ -26,8 +27,8 @@ import { FundAvailabilityQuery, IcLenderQuery, IcLoanCreate, IcLoanDisburse, IcL
 
 /**
  * ADR 0029 "Pinjaman antar-PT" (+ the fund availability of a PT). Mutations: transactional + Idempotency-Key (mandatory
- * for the APK), 30/min per user. Role checks live in the domain service (Owner instructs / cancels — stored pk-principal
- * in BOTH PTs; Finance of the lender disburses (G1: not the creator) and voids it; Finance of the borrower repays and
+ * for the APK), 30/min per user. Role checks live in the domain service (Owner or Finance — stored roles in
+ * BOTH PTs — instructs / cancels, ADR 0034; Finance of the lender disburses (his own instruction too) and voids it; Finance of the borrower repays and
  * voids a repayment). Reads: Owner / Direktur / Finance / Admin of either PT (else 404).
  */
 const WRITE_LIMIT: [number, number] = [30, 60_000]
@@ -49,12 +50,6 @@ const detail = async (req: Req, id: number, status = 200) => {
   return json({ ...d, lenderToday: await today(req, d.lender?.id), borrowerToday: await today(req, d.borrower?.id) }, status)
 }
 
-/** PTs where the caller is Owner (STORED pk-principal) — as admin/views/IntercompanyLoans.tsx ownerPts. */
-const ownerPts = (req: Req): number[] =>
-  membershipsOf(req.user, { all: true })
-    .filter((m) => (m.exactRoles ?? m.roles).includes('pk-principal'))
-    .map((m) => m.company)
-
 export const listIcLoansEndpoint = v1({
   path: '/intercompany-loans',
   method: 'get',
@@ -70,7 +65,7 @@ export const listIcLoansEndpoint = v1({
         // user 2026-10-19 (APK Pinjaman antar-PT list): the web IcLoanList tiles
         const positions = await icLoanPositions(req, await icLoanReportScope(req))
         const sum = (k: 'receivable' | 'payable' | 'overdue') => positions.reduce((s, x) => s + x[k], 0)
-        return { ...page, summary: { receivable: sum('receivable'), payable: sum('payable'), overdue: sum('overdue'), queueCount: (await icLoanQueue(req)).count, canInstruct: ownerPts(req).length > 1 } }
+        return { ...page, summary: { receivable: sum('receivable'), payable: sum('payable'), overdue: sum('overdue'), queueCount: (await icLoanQueue(req)).count, canInstruct: icInstructCompanies(req).length > 1 } }
       }),
     )
   },
@@ -86,7 +81,7 @@ export const icLoanQueueEndpoint = v1({
   },
 })
 
-/** Lender list of the instruction form (Owner of the borrower PT; every other PT where the caller is Owner). */
+/** Lender list of the instruction form (Owner / Finance of the borrower PT; every other PT where the caller is one of them). */
 export const icLendersEndpoint = v1({
   path: '/intercompany-loans/lenders',
   method: 'get',

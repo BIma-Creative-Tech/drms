@@ -8,6 +8,7 @@ import { resetRateLimits } from '@/lib/rate-limit'
 
 import { auditRows, companyId, getTestPayload, installLocalJwks, sqlAs, sqlError, updateCompany } from './helpers'
 import { api, makeFlowUser, makeWorld, sysCreate, type FlowUser, type World } from './flow-world'
+import { legacySubmit } from './loan-legacy'
 
 /**
  * ADR 0022 Pinjaman antar project (DRMS 10/10 point 15, owner D6 + Q-L1…Q-L7 2026-10-11): PM of the borrower
@@ -18,6 +19,8 @@ import { api, makeFlowUser, makeWorld, sysCreate, type FlowUser, type World } fr
  * 2026-10-24 (DRMS 24/10 #10): two levels — the Direktur's approval waits for the Owner (`principal`); the loans of
  * this file are goods (`barang`, a claim) so the notional rules above stay covered — the cash path (transfer orders,
  * repayment requests) is d2410-pinjaman / d2110-pb.
+ * 2026-12-30 (ADR 0034): no approval — approved at submit, Admin files too; the former decision path is covered with rows
+ * seeded as the previous server wrote them (`legacySubmit`).
  */
 let w: World
 let pmDir: FlowUser // PM of `dirProject` AND Direktur of the PT (ADR 0021 "Utamakan Direktur lain")
@@ -52,12 +55,15 @@ async function onlyActive<T>(role: string, keep: number[], fn: () => Promise<T>)
 async function approved(over: Record<string, unknown> = {}): Promise<number> {
   const c = await create(w.users.pm, body({ submit: true, ...over }))
   expect(c.status, JSON.stringify(c.body)).toBe(201)
-  const a = await act(w.users.owner, c.body.id, 'approve')
-  expect(a.status, JSON.stringify(a.body)).toBe(200)
-  // 2026-10-24 (#10): the Owner's approval is final
-  const o = await act(principal, c.body.id, 'approve')
-  expect(o.status, JSON.stringify(o.body)).toBe(200)
-  expect(o.body.status).toBe('approved')
+  expect(c.body.status).toBe('approved') // ADR 0034: at submit
+  return c.body.id
+}
+
+/** A loan submitted before ADR 0034: waiting for the Direktur. */
+async function waiting(u: FlowUser, over: Record<string, unknown> = {}, g1: 'direktur_self' | null = null): Promise<number> {
+  const c = await create(u, body(over))
+  expect(c.status, JSON.stringify(c.body)).toBe(201)
+  await legacySubmit(c.body.id, g1)
   return c.body.id
 }
 
@@ -101,15 +107,18 @@ describe('create + submit (D6: PM of the borrower project)', () => {
     const cross = await create(w.users.pm, body({ lenderProjectId: foreignProject }))
     expect(cross.status).toBe(400)
     expect(JSON.stringify(cross.body)).toContain('PT yang sama')
-    // the lender's PM is not the borrower PM → 403 + access_denied; Direktur / Admin / Staff do not create (D6) —
-    // 2026-10-24 (#10): Finance of the PT does (Draft, `submitterRole: finance`)
+    // the lender's PM is not the borrower PM → 403 + access_denied; Direktur / Owner / Staff do not create (D6) —
+    // 2026-10-24 (#10): Finance of the PT does (Draft, `submitterRole: finance`); ADR 0034: the PT's Admin too
     const before = await denied(w.users.otherPm.id)
     expect((await create(w.users.otherPm, body())).status).toBe(403)
     expect(await denied(w.users.otherPm.id)).toBe(before + 1)
-    for (const u of [w.users.staffA, w.users.owner, w.users.admin, principal]) expect((await create(u, body())).status, u.email).toBe(403)
+    for (const u of [w.users.staffA, w.users.owner, principal]) expect((await create(u, body())).status, u.email).toBe(403)
     const fin = await create(w.users.finance, body())
     expect(fin.status, JSON.stringify(fin.body)).toBe(201)
     expect(fin.body).toMatchObject({ status: 'draft', submitterRole: 'finance', originLabel: 'Diajukan Finance', allowedActions: expect.arrayContaining(['edit', 'submit', 'cancel']) })
+    const adm = await create(w.users.admin, body())
+    expect(adm.status, JSON.stringify(adm.body)).toBe(201)
+    expect(adm.body).toMatchObject({ status: 'draft', submitterRole: 'admin', originLabel: 'Diajukan Admin', allowedActions: expect.arrayContaining(['edit', 'submit', 'cancel']) })
     // HTTP collection writes are closed
     expect((await api('POST', '/api/project-loans', w.users.pm, { borrowerProject: w.project, lenderProject: w.otherProject, amount: 1, reason: 'abc', loanDate: today, dueDate: today, createdBy: w.users.pm.id })).status).toBe(403)
 
@@ -119,31 +128,33 @@ describe('create + submit (D6: PM of the borrower project)', () => {
     id = ok.body.id
   })
 
-  it('draft edit; submit → number PJ/<code>/<YYMM>/####, Direktur pool notified, lender PM notified; content frozen', async () => {
+  it('draft edit; submit → number PJ/<code>/<YYMM>/####, approved at once (ADR 0034), lender PM + Direktur + Owner informed; content frozen', async () => {
     const e = await api('PATCH', `${L}/${id}`, w.users.pm, { amount: 25_000_000 }, key())
     expect(e.status, JSON.stringify(e.body)).toBe(200)
     expect(e.body.amount).toBe(25_000_000)
     expect((await api('PATCH', `${L}/${id}`, w.users.otherPm, { amount: 1 }, key())).status).toBe(403) // lender PM reads, never edits
     const s = await act(w.users.pm, id, 'submit')
     expect(s.status, JSON.stringify(s.body)).toBe(200)
-    expect(s.body.status).toBe('pending_approval')
-    expect(s.body.statusLabel).toBe('Menunggu persetujuan Direktur')
-    expect(s.body.approvalLevel).toBe(1)
+    expect(s.body).toMatchObject({ status: 'approved', statusLabel: 'Disetujui', approvalLevel: null, decisions: [], cashBacked: false, awaitingDisbursement: false, outstanding: 25_000_000 })
     expect(s.body.docNo).toMatch(new RegExp(`^PJ/[A-Z0-9]{2,16}/${today.slice(2, 4)}${today.slice(5, 7)}/\\d{4}$`))
     expect(s.body.samePm).toBe(false)
     expect(s.body.g1Exception).toBeNull()
-    const pend = await notified(id, 'project_loan.pending')
-    expect(pend).toEqual(expect.arrayContaining([w.users.owner.id, w.users.owner2.id]))
-    expect(pend).not.toContain(w.users.pm.id)
+    expect(await notified(id, 'project_loan.pending')).toEqual([])
+    const told = await notified(id, 'project_loan.filed')
+    expect(told).toEqual(expect.arrayContaining([w.users.owner.id, w.users.owner2.id, principal.id]))
+    expect(told).not.toContain(w.users.pm.id)
+    expect((await sqlAs('app', 'SELECT count(*)::int AS n FROM approvals WHERE loan_id = $1', [id])).rows[0].n).toBe(0)
     expect(await notified(id, 'project_loan.submitted')).toEqual([w.users.otherPm.id])
     expect((await api('PATCH', `${L}/${id}`, w.users.pm, { amount: 1 }, key())).status).toBe(409)
     expect((await sqlError('app', `UPDATE project_loans SET amount = 1 WHERE id = ${id}`))?.code).toBe('42501')
     expect((await sqlError('app', `UPDATE project_loans SET status = 'repaid' WHERE id = ${id}`))?.code).toMatch(/42501|23514/)
     const audit = (await auditRows('project_loan', id)).map((r) => r.action)
-    expect(audit).toEqual(expect.arrayContaining(['create', 'update', 'number_issued', 'status_change']))
+    expect(audit).toEqual(expect.arrayContaining(['create', 'update', 'number_issued', 'status_change', 'approve']))
+    expect((await auditRows('project_loan', id)).find((r) => r.action === 'approve')).toMatchObject({ field: 'directSubmission' })
   })
 
-  it('decisions: PM / Finance / lender PM / Owner at level 1 403 (+ access_denied), Staff 404, reject needs a reason; Direktur → Owner approve; NO cash entry', async () => {
+  it('a loan submitted before ADR 0034 — decisions: PM / Finance / lender PM / Owner at level 1 403 (+ access_denied), Staff 404, reject needs a reason; Direktur → Owner approve; NO cash entry', async () => {
+    const id = await waiting(w.users.pm, { amount: 25_000_000 })
     const before = await denied(w.users.pm.id)
     expect((await act(w.users.pm, id, 'approve')).status).toBe(403)
     expect(await denied(w.users.pm.id)).toBeGreaterThan(before)
@@ -232,8 +243,8 @@ describe('create + submit (D6: PM of the borrower project)', () => {
 })
 
 describe('reject / cancel', () => {
-  it('reject with reason → Ditolak (final), creator + lender PM notified', async () => {
-    const c = await create(w.users.pm, body({ submit: true }))
+  it('a loan submitted before ADR 0034: reject with reason → Ditolak (final), creator + lender PM notified', async () => {
+    const c = { body: { id: await waiting(w.users.pm) } }
     const r = await act(w.users.owner2, c.body.id, 'reject', { reason: 'Dana project pemberi dibutuhkan bulan ini' })
     expect(r.status, JSON.stringify(r.body)).toBe(200)
     expect(r.body).toMatchObject({ status: 'rejected', rejectReason: 'Dana project pemberi dibutuhkan bulan ini', outstanding: 0 })
@@ -242,14 +253,19 @@ describe('reject / cancel', () => {
     expect((await act(w.users.pm, c.body.id, 'cancel', { reason: 'batal' })).status).toBe(409)
   })
 
-  it('creator cancels Draft / Menunggu; Direktur cancels an approved loan only without repayment', async () => {
+  it('creator cancels his Draft; creator, Finance, Admin, Direktur / Owner cancel a submitted one, only without repayment (ADR 0034)', async () => {
     const d = await create(w.users.pm, body())
     expect((await act(w.users.owner, d.body.id, 'cancel', { reason: 'bukan saya' })).status).toBe(409) // a Direktur cancels approved loans only
     expect((await act(w.users.pm, d.body.id, 'cancel', { reason: 'Tidak jadi' })).body.status).toBe('cancelled')
-    const p = await create(w.users.pm, body({ submit: true }))
-    expect((await act(w.users.pm, p.body.id, 'cancel', { reason: 'Termin sudah cair' })).body.status).toBe('cancelled')
+    expect((await act(w.users.finance, await waiting(w.users.pm), 'cancel', { reason: 'Diajukan ulang tanpa persetujuan' })).body.status).toBe('cancelled') // a loan submitted before
+    for (const u of [w.users.pm, w.users.finance, w.users.admin, principal]) {
+      const x = await approved()
+      const c = await act(u, x, 'cancel', { reason: 'Termin sudah cair' })
+      expect(c.status, `${u.email}: ${JSON.stringify(c.body)}`).toBe(200)
+      expect(c.body.status).toBe('cancelled')
+    }
     const a = await approved()
-    expect((await act(w.users.pm, a, 'cancel', { reason: 'x y z' })).status).toBe(409) // after the decision only a Direktur cancels
+    expect((await act(w.users.otherPm, a, 'cancel', { reason: 'x y z' })).status).toBe(403) // the lender PM only reads
     const ok = await act(w.users.owner, a, 'cancel', { reason: 'Diselesaikan di luar sistem' })
     expect(ok.status, JSON.stringify(ok.body)).toBe(200)
     expect(ok.body).toMatchObject({ status: 'cancelled', outstanding: 0 })
@@ -259,12 +275,9 @@ describe('reject / cancel', () => {
   })
 })
 
-describe('G1 (ADR 0021 "Utamakan Direktur lain") + PM of both projects', () => {
+describe('G1 of loans submitted before ADR 0034 (ADR 0021 "Utamakan Direktur lain") + PM of both projects', () => {
   it('PM who is also a Direktur: another Direktur decides, the creator is refused (service 403 + DB)', async () => {
-    const c = await create(pmDir, body({ borrowerProjectId: dirProject, lenderProjectId: w.project, submit: true }))
-    expect(c.status, JSON.stringify(c.body)).toBe(201)
-    expect(c.body.g1Exception).toBeNull()
-    expect(await notified(c.body.id, 'project_loan.pending')).not.toContain(pmDir.id)
+    const c = { body: { id: await waiting(pmDir, { borrowerProjectId: dirProject, lenderProjectId: w.project }) } }
     expect((await api('GET', `${L}/inbox`, pmDir)).body.items.map((i: { id: number }) => i.id)).not.toContain(c.body.id)
     expect((await act(pmDir, c.body.id, 'approve')).status).toBe(403)
     const ins = await sqlError('app', "INSERT INTO approvals (doc_type, loan_id, cycle, position, level, actor_id, decision, company_id) VALUES ('project_loan', $1, 1, 'approval', 1, $2, 'approved', $3)", [c.body.id, pmDir.id, await companyId()])
@@ -272,12 +285,8 @@ describe('G1 (ADR 0021 "Utamakan Direktur lain") + PM of both projects', () => {
     expect((await act(w.users.owner, c.body.id, 'approve')).status).toBe(200)
   })
 
-  it('the PT\'s ONLY Direktur approves his own loan: direktur_self recorded (column, audit, note)', async () => {
-    const c = await onlyActive('pk-owner', [pmDir.id], () => create(pmDir, body({ borrowerProjectId: dirProject, lenderProjectId: w.project, submit: true })))
-    expect(c.status, JSON.stringify(c.body)).toBe(201)
-    expect(c.body.g1Exception).toBe('direktur_self')
-    const ex = (await auditRows('project_loan', c.body.id)).filter((r) => r.action === 'approval_policy_exception')
-    expect(ex).toEqual([expect.objectContaining({ reason: expect.stringMatching(/satu-satunya Direktur PT/) })])
+  it('the PT\'s ONLY Direktur approves his own loan: direktur_self (column, note)', async () => {
+    const c = { body: { id: await waiting(pmDir, { borrowerProjectId: dirProject, lenderProjectId: w.project }, 'direktur_self') } }
     const a = await act(pmDir, c.body.id, 'approve')
     expect(a.status, JSON.stringify(a.body)).toBe(200)
     expect(a.body.g1Note).toBe('Disetujui Direktur pembuat karena satu-satunya Direktur PT')
@@ -286,15 +295,13 @@ describe('G1 (ADR 0021 "Utamakan Direktur lain") + PM of both projects', () => {
     expect((await sqlError('app', `UPDATE project_loans SET g1_exception = NULL WHERE id = ${c.body.id}`))?.code).toBe('42501')
   })
 
-  it('no active Direktur → 409 NO_DIREKTUR at submit; no active Owner → 409 NO_OWNER (2026-10-24 #10)', async () => {
-    const d = await create(w.users.pm, body())
-    const s = await onlyActive('pk-owner', [], () => act(w.users.pm, d.body.id, 'submit'))
-    expect(s.status).toBe(409)
-    expect(s.body.code ?? JSON.stringify(s.body)).toMatch(/NO_DIREKTUR|Direktur/)
-    const o = await onlyActive('pk-principal', [], () => act(w.users.pm, d.body.id, 'submit'))
-    expect(o.status, JSON.stringify(o.body)).toBe(409)
-    expect(JSON.stringify(o.body)).toContain('belum punya Owner aktif')
-    expect((await sqlAs('app', 'SELECT status::text AS s FROM project_loans WHERE id = $1', [d.body.id])).rows[0].s).toBe('draft')
+  it('ADR 0034: a PT without an active Direktur / Owner files too (nobody decides)', async () => {
+    for (const role of ['pk-owner', 'pk-principal']) {
+      const d = await create(w.users.pm, body())
+      const s = await onlyActive(role, [], () => act(w.users.pm, d.body.id, 'submit'))
+      expect(s.status, JSON.stringify(s.body)).toBe(200)
+      expect(s.body.status).toBe('approved')
+    }
   })
 
   it('PM of both projects: allowed, marked "PM peminjam = PM pemberi"', async () => {
@@ -316,7 +323,7 @@ describe('numbering, overdue, reminder, list, report', () => {
     expect(await sqlError('app', `UPDATE project_loans SET doc_no = 'PJ/X/0000/0001' WHERE id = ${a.body.id}`)).not.toBeNull()
   })
 
-  it('overdue is derived (Terlambat + days); daily reminder to the borrower PM + Direktur, once per day, switchable per PT', async () => {
+  it('overdue is derived (Terlambat + days); daily reminder to the borrower PM + Direktur (ADR 0034: + Finance, Admin), once per day, switchable per PT', async () => {
     const loan = await approved({ loanDate: addDays(today, -40), dueDate: addDays(today, -10) })
     const d = await api('GET', `${L}/${loan}`, w.users.pm)
     expect(d.body).toMatchObject({ overdue: true, overdueLabel: 'Terlambat', daysOverdue: 10 })
@@ -330,7 +337,7 @@ describe('numbering, overdue, reminder, list, report', () => {
     await runDailyReminders(await getTestPayload(), { force: true, companyId: company })
     await runDailyReminders(await getTestPayload(), { force: true, companyId: company })
     const to = await notified(loan, 'project_loan.overdue')
-    expect(to).toEqual(expect.arrayContaining([w.users.pm.id, w.users.owner.id, w.users.owner2.id]))
+    expect(to).toEqual(expect.arrayContaining([w.users.pm.id, w.users.owner.id, w.users.owner2.id, w.users.finance.id, w.users.admin.id]))
     expect(new Set(to).size).toBe(to.length) // once per recipient per day
     expect(to).not.toContain(w.users.otherPm.id)
   })

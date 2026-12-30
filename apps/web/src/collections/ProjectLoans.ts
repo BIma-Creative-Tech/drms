@@ -30,6 +30,9 @@ import { businessDateField, ro } from './fields-f2'
  * final decider of an expense request instructed to the request project's short cash account ("Instruksi pinjam antar
  * proyek"): born approved (no Direktur / Owner level), then the same transfer order; the request waits until Finance
  * executed it.
+ * 2026-12-30 (ADR 0034, migrations 20261230_10xx00_d3012_*): NO approval — filed by the borrower PM, Finance or Admin
+ * (`submitterRole` admin), approved at submit (level 0, decided by its creator) and a transfer order at once; Finance and
+ * Admin may instruct a loan for a request too. The levels stay for loans submitted before.
  */
 export const ProjectLoans: CollectionConfig = withAudit(
   {
@@ -84,8 +87,8 @@ export const ProjectLoans: CollectionConfig = withAudit(
       // true = money between two different accounts: disbursement and repayments post KK / KM (ADR 0031)
       { name: 'cashBacked', type: 'checkbox', label: 'Menggerakkan kas', defaultValue: false, admin: ro },
       { name: 'transfer', type: 'relationship', relationTo: 'transfers', label: 'Transfer pengajuan', index: true, admin: { ...ro, condition: (d) => d?.origin === 'transfer' } },
-      // 2026-10-26: the expense request an Owner-instructed loan covers (immutable; DB guard pk_project_loans_guard)
-      { name: 'expenseRequest', type: 'relationship', relationTo: 'expense-requests', label: 'Pengajuan yang ditutup', index: true, admin: { ...ro, condition: (d) => d?.submitterRole === 'owner' } },
+      // 2026-10-26: the expense request an instructed loan covers (immutable; DB guard pk_project_loans_guard)
+      { name: 'expenseRequest', type: 'relationship', relationTo: 'expense-requests', label: 'Pengajuan yang ditutup', index: true, admin: { ...ro, condition: (d) => Boolean(d?.expenseRequest) } },
       { name: 'disbursedAt', type: 'date', label: 'Dicairkan', admin: { ...ro, date: { pickerAppearance: 'dayAndTime' } } },
       { name: 'disbursedBy', type: 'relationship', relationTo: 'users', label: 'Dicairkan oleh', admin: { ...ro, components: USER_NAME_VIEW } },
       {

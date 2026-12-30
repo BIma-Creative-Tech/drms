@@ -13,7 +13,7 @@ import { RupiahInput, useRupiah } from '../RupiahInput'
 import { WrapSelect } from '../WrapSelect'
 
 /**
- * ADR 0029 §3.4 "Perintahkan pinjaman antar-PT" (Owner): PT peminjam (pre-set from the request's fund panel), the
+ * ADR 0029 §3.4 "Perintahkan pinjaman antar-PT" (Owner; ADR 0034: also Finance): PT peminjam (pre-set from the request's fund panel), the
  * requests of that PT waiting at their final decision (ticked = linked; "Hitung untuk semua" ticks every one and sets
  * the amount to Σ needed − available), the lender list from GET /api/v1/intercompany-loans/lenders (Dana tersedia per
  * PT, short PTs disabled, a PT without a receiving account warned), amount (default = the gap), due date (default + 30
@@ -220,7 +220,7 @@ export function IcLoanInstructForm({ borrowers, initialBorrower, initialRequestI
         <legend>
           PT pemberi<span className="req" aria-hidden>*</span>
         </legend>
-        {(data?.lenders ?? []).length === 0 ? <p className="help">Tidak ada PT lain tempat Anda menjadi Owner.</p> : null}
+        {(data?.lenders ?? []).length === 0 ? <p className="help">Tidak ada PT lain tempat Anda menjadi Owner atau Finance.</p> : null}
         {(data?.lenders ?? []).map((x) => (
           <label key={x.company.id} className="pk-check" style={x.sufficient ? undefined : { opacity: 0.6 }}>
             <input

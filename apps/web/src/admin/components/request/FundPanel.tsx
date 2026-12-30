@@ -8,11 +8,11 @@ import type { Detail } from './panel-data'
  * ADR 0029 §2 "Ketersediaan dana PT <code>" on the request page (Finance / Direktur / Owner of the PT, while the request
  * waits for a decision or is the Owner's own Draft): Saldo dana (n akun; DRMS 24/10: every active account, no site exclusion) − Komitmen (expandable list)
  * = Dana tersedia; Dibutuhkan = this request; Kurang (red) or "Cukup" (green); the other requests waiting at their final
- * decision; linked inter-PT loans; "Perintahkan pinjaman antar-PT" (Owner, short). Read-only before the final step
+ * decision; linked inter-PT loans; "Perintahkan pinjaman antar-PT" (Owner / Finance, short). Read-only before the final step
  * ("cek akhir di Owner"). The server is the authority: Setujui answers 409 FUND_INSUFFICIENT while short.
  * ADR 0031 amendment (user 2026-10-22): a mapped project shows its Pusat Biaya first (Saldo − Komitmen = Dana bebas).
  * Amendment 2026-10-26 (DRMS 26/10 #1): such a request passes only when THAT account covers it (the PT figures stay as
- * information); while short the final decider instructs an inter-project loan (action bar "Instruksi pinjam antar
+ * information); while short the final decider (ADR 0034: or Finance / Admin) instructs an inter-project loan (action bar "Instruksi pinjam antar
  * proyek") — the instructed loans of the request are listed here with their status ("menunggu transfer Finance").
  */
 const rp = formatRupiah
