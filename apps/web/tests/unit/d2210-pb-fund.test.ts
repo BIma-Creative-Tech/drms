@@ -37,7 +37,7 @@ describe('d2210 fund check: Pusat Biaya (2026-10-26: only)', () => {
 
   it('refusal texts name the Pusat Biaya when there is one; the per-PT texts are unchanged', () => {
     expect(blockedDecisionText(5_000)).toBe('Dana PT tidak cukup — kurang Rp 5.000. Tolak, atau perintahkan pinjaman antar-PT.')
-    expect(blockedDecisionText(5_000, 'CSR BERAU')).toBe('Dana bebas akun kas CSR BERAU tidak cukup — kurang Rp 5.000. Tolak, atau Owner menginstruksikan pinjaman antar proyek ke akun ini lalu menyetujui setelah Finance mentransfernya.')
+    expect(blockedDecisionText(5_000, 'CSR BERAU')).toBe('Dana bebas akun kas CSR BERAU tidak cukup — kurang Rp 5.000. Tolak, atau Owner, Finance atau Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui setelah Finance mentransfernya.')
     expect(fundInsufficientMessage('LAS', { available: 10, needed: 30, pbName: 'CSR BERAU' })).toMatch(/^Dana bebas akun kas CSR BERAU tidak cukup: tersedia Rp 10, dibutuhkan Rp 30, kurang Rp 20\./)
     expect(fundInsufficientMessage('LAS', { available: 10, needed: 30, pbName: 'CSR BERAU' })).not.toContain('dana PT')
   })
