@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-31
+
 **Pinjaman antar proyek tanpa persetujuan** (branch `feat/d3012-loan-direct-finance`, ADR 0034, user 2026-12-30): web +
 database (2 additive migrations `20261230_10xx00_d3012_*`) + APK 0.18.0. Expense approvals are unchanged.
 
