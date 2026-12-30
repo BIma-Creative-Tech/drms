@@ -507,6 +507,7 @@ class LoanSummary {
     this.inboxCount = 0,
     this.canCreate = false,
   });
+
   /// Loans submitted before ADR 0034 that still wait for a decision.
   final int pending;
 
