@@ -6676,7 +6676,7 @@ abstract class AppLocalizations {
   /// No description provided for @loanNoBorrower.
   ///
   /// In id, this message translates to:
-  /// **'Pinjaman antar project diajukan oleh PM project peminjam atau Finance. Anda belum menjadi PM project yang aktif.'**
+  /// **'Pinjaman antar project diajukan oleh PM project peminjam, Finance atau Admin. Anda belum menjadi PM project yang aktif.'**
   String get loanNoBorrower;
 
   /// No description provided for @loanBorrower.
@@ -6760,7 +6760,7 @@ abstract class AppLocalizations {
   /// No description provided for @loanSubmit.
   ///
   /// In id, this message translates to:
-  /// **'Ajukan ke Direktur'**
+  /// **'Ajukan pinjaman'**
   String get loanSubmit;
 
   /// No description provided for @loanSubmitConfirmTitle.
@@ -6772,13 +6772,13 @@ abstract class AppLocalizations {
   /// No description provided for @loanSubmitConfirmBody.
   ///
   /// In id, this message translates to:
-  /// **'Nomor PJ diberikan dan Direktur diberi tahu. Isi pinjaman tidak dapat diubah lagi.'**
+  /// **'Nomor PJ diberikan dan pinjaman dana langsung masuk Antrian Transfer Finance, tanpa persetujuan. Isi pinjaman tidak dapat diubah lagi.'**
   String get loanSubmitConfirmBody;
 
   /// No description provided for @loanSubmitted.
   ///
   /// In id, this message translates to:
-  /// **'Pinjaman diajukan. Menunggu persetujuan Direktur.'**
+  /// **'Pinjaman diajukan. Dana menunggu transfer Finance.'**
   String get loanSubmitted;
 
   /// No description provided for @loanSavedDraft.
@@ -6922,7 +6922,7 @@ abstract class AppLocalizations {
   /// No description provided for @loanTimeline.
   ///
   /// In id, this message translates to:
-  /// **'Alur persetujuan'**
+  /// **'Alur pinjaman'**
   String get loanTimeline;
 
   /// No description provided for @loanStepSubmitted.
@@ -7384,13 +7384,13 @@ abstract class AppLocalizations {
   /// No description provided for @icLoanNoLenders.
   ///
   /// In id, this message translates to:
-  /// **'Tidak ada PT lain di mana Anda Owner.'**
+  /// **'Tidak ada PT lain di mana Anda Owner atau Finance.'**
   String get icLoanNoLenders;
 
   /// No description provided for @icLoanNotOwner.
   ///
   /// In id, this message translates to:
-  /// **'Pinjaman antar-PT diperintahkan oleh Owner (peran Owner di PT pemberi dan PT peminjam).'**
+  /// **'Pinjaman antar-PT diperintahkan oleh Owner atau Finance (peran di PT pemberi dan PT peminjam).'**
   String get icLoanNotOwner;
 
   /// No description provided for @icLoanLenderShort.
@@ -8902,19 +8902,19 @@ abstract class AppLocalizations {
   /// No description provided for @loanListNote.
   ///
   /// In id, this message translates to:
-  /// **'Diajukan PM project peminjam · disetujui Direktur · dana antar pusat biaya berbeda dicairkan Finance (kas keluar/masuk) · otomatis bila transfer dibayar dari akun lain'**
+  /// **'Diajukan PM project peminjam, Finance atau Admin, tanpa persetujuan · dana ditransfer Finance lewat Antrian Transfer (kas keluar/masuk) · otomatis bila transfer dibayar dari akun lain'**
   String get loanListNote;
 
   /// No description provided for @loanKpiPending.
   ///
   /// In id, this message translates to:
-  /// **'Menunggu persetujuan'**
+  /// **'Menunggu transfer'**
   String get loanKpiPending;
 
   /// No description provided for @loanKpiPendingNone.
   ///
   /// In id, this message translates to:
-  /// **'Tidak ada yang menunggu Anda ✓'**
+  /// **'Antrian Transfer Finance'**
   String get loanKpiPendingNone;
 
   /// No description provided for @loanKpiPendingMine.
@@ -8992,7 +8992,7 @@ abstract class AppLocalizations {
   /// No description provided for @icLoanListNote.
   ///
   /// In id, this message translates to:
-  /// **'Diperintahkan Owner · dicairkan Finance PT pemberi · dikembalikan Finance PT peminjam · uang nyata antar PT grup (KK + KM otomatis), tanpa bunga'**
+  /// **'Diperintahkan Owner atau Finance · dicairkan Finance PT pemberi · dikembalikan Finance PT peminjam · uang nyata antar PT grup (KK + KM otomatis), tanpa bunga'**
   String get icLoanListNote;
 
   /// No description provided for @icLoanKpiReceivable.
@@ -10492,7 +10492,7 @@ abstract class AppLocalizations {
   /// No description provided for @loanCashTbd.
   ///
   /// In id, this message translates to:
-  /// **'Ditentukan saat disetujui (dana → ditransfer Finance lewat Antrian Transfer)'**
+  /// **'Ditentukan saat diajukan (dana → ditransfer Finance lewat Antrian Transfer)'**
   String get loanCashTbd;
 
   /// No description provided for @loanCashNone.
@@ -10504,7 +10504,7 @@ abstract class AppLocalizations {
   /// No description provided for @loanAwaitingDisbursement.
   ///
   /// In id, this message translates to:
-  /// **'Disetujui — menunggu Finance mentransfer dana dari {lender} ke {borrower} lewat Antrian Transfer.'**
+  /// **'Menunggu Finance mentransfer dana dari {lender} ke {borrower} lewat Antrian Transfer.'**
   String loanAwaitingDisbursement(String lender, String borrower);
 
   /// No description provided for @loanStepDisburse.
@@ -10666,7 +10666,7 @@ abstract class AppLocalizations {
   /// No description provided for @loanRepayRequestHint.
   ///
   /// In id, this message translates to:
-  /// **'Disetujui Direktur lalu Owner, kemudian ditransfer Finance lewat Antrian Transfer (kas keluar dari pusat biaya peminjam, kas masuk ke pusat biaya pemberi).'**
+  /// **'Tanpa persetujuan: langsung masuk Antrian Transfer Finance (kas keluar dari pusat biaya peminjam, kas masuk ke pusat biaya pemberi).'**
   String get loanRepayRequestHint;
 
   /// No description provided for @loanRepayable.
@@ -10684,7 +10684,7 @@ abstract class AppLocalizations {
   /// No description provided for @loanRepayRequested.
   ///
   /// In id, this message translates to:
-  /// **'Pengembalian {amount} diajukan ke Direktur.'**
+  /// **'Pengembalian {amount} diajukan. Menunggu transfer Finance.'**
   String loanRepayRequested(String amount);
 
   /// No description provided for @loanRepayPlannedOn.
@@ -11158,7 +11158,7 @@ abstract class AppLocalizations {
   /// No description provided for @pliConfirmNote.
   ///
   /// In id, this message translates to:
-  /// **'Pinjaman langsung disetujui dan masuk Antrian Transfer Finance. Pengajuan tetap menunggu keputusan Anda; setujui setelah Finance mentransfer pinjaman.'**
+  /// **'Pinjaman langsung disetujui dan masuk Antrian Transfer Finance. Pengajuan tetap menunggu persetujuan akhir, setelah Finance mentransfer pinjaman.'**
   String get pliConfirmNote;
 
   /// No description provided for @pliConfirmFrom.
@@ -11188,7 +11188,7 @@ abstract class AppLocalizations {
   /// No description provided for @pliDone.
   ///
   /// In id, this message translates to:
-  /// **'Pinjaman {amount} dari {project} masuk Antrian Transfer Finance. Setujui pengajuan setelah transfer dieksekusi.'**
+  /// **'Pinjaman {amount} dari {project} masuk Antrian Transfer Finance. Pengajuan dapat disetujui setelah transfer dieksekusi.'**
   String pliDone(String amount, String project);
 
   /// No description provided for @pliPending.

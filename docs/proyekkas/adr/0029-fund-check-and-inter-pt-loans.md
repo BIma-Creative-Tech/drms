@@ -727,6 +727,11 @@ account of the paying PT (`pk_icl_transfer_guard`, service, web / APK source lis
 The fund panel drops "akun kas cabang (site lama) … tidak dihitung"; the API field `excludedSiteAccounts` stays (always
 0). See ADR 0032 §4.
 
+## Amendment 2026-12-30 (ADR 0034)
+
+Finance holding the role in both PTs may instruct an inter-PT loan like the Owner, and the instruction's creator may
+execute its disbursement as Finance of the lender PT (the G1 rule of §3 no longer applies here). See [ADR 0034](0034-pinjaman-antar-proyek-tanpa-persetujuan.md).
+
 ## Revision history
 
 - **2026-10-14:** proposed (draft for owner review).

@@ -474,10 +474,10 @@ class _LoanFormScreenState extends ConsumerState<LoanFormScreen> {
   }
 }
 
-/// Loan detail: figures, notes, approval timeline, repayments and the actions the server allows — PM / Finance:
-/// Ubah draft / Ajukan ke Direktur / Batalkan; Direktur then Owner: the decision bar (Tolak · Setujui); Finance: "Buka
-/// Antrian Transfer" (user decision 2026-10-24: the approved cash-backed loan is a transfer order executed there);
-/// repayment requests with their row actions (Setujui / Tolak / Batalkan / Void).
+/// Loan detail: figures, notes, approval timeline, repayments and the actions the server allows — PM /
+/// Finance / Admin: Ubah draft / Ajukan pinjaman / Batalkan; Finance: "Buka Antrian Transfer" (ADR 0034: a submitted
+/// cash-backed loan is a transfer order at once, no approval); repayments with their row actions (Batalkan / Void). The
+/// decision bar (Tolak · Setujui) and the Direktur / Owner steps remain for loans submitted before.
 class LoanDetailScreen extends ConsumerStatefulWidget {
   const LoanDetailScreen({super.key, required this.id});
   final int id;
@@ -581,7 +581,8 @@ class _LoanDetailScreenState extends ConsumerState<LoanDetailScreen> {
 
   /// "Catat pengembalian" of a claim (web RepaymentAction): nominal (≤ sisa), tanggal (loan date … today), catatan.
   /// User decision 2026-10-24: a cash-backed loan's repayment is a request ("Ajukan pengembalian": nominal ≤ the
-  /// repayable amount, planned date) — Direktur → Owner → Antrian Transfer; no cash moves before Finance executes it.
+  /// repayable amount, planned date) — ADR 0034: straight to the Antrian Transfer; no cash moves before Finance
+  /// executes it.
   Future<void> _repay(Loan l) async {
     final t = AppLocalizations.of(context);
     final input = await showModalBottomSheet<({int amount, String date, String note})>(
@@ -750,8 +751,10 @@ class _LoanBody extends ConsumerWidget {
     // user decision 2026-10-24: Direktur (level 1) then Owner (level 2); an older server's single decision is level 1
     final direktur = l.decisions.where((d) => d.level == 1).lastOrNull;
     final owner = l.decisions.where((d) => d.level == 2).lastOrNull;
+    // ADR 0034: no approval — the Direktur / Owner steps show only for a loan submitted before (decided or waiting)
+    final direkturStep = direktur != null || waiting;
     // a loan decided under the former one-level flow has no Owner step
-    final ownerStep = owner != null || waiting || l.status == LoanStatus.draft;
+    final ownerStep = owner != null || waiting;
     final active = const {LoanStatus.approved, LoanStatus.partiallyRepaid, LoanStatus.repaid}.contains(l.status);
     final cancelled = l.status == LoanStatus.cancelled;
     // ADR 0031 (web "Kas"): the disbursement's KK / KM when the loan moves cash between two Pusat Biaya
@@ -951,25 +954,31 @@ class _LoanBody extends ConsumerWidget {
                   PkTimelineStep(
                     key: const Key('loan-step-submit'),
                     state: step(done: submitted),
-                    title: l.submitterRole == 'finance' ? t.loanStepSubmittedFinance : t.loanStepSubmitted,
+                    title: switch (l.submitterRole) {
+                      null || 'pm' => t.loanStepSubmitted,
+                      // the server's label: "Diajukan Finance" / "Diajukan Admin" / "Instruksi Finance"
+                      _ => l.originLabel.isEmpty ? t.loanStepSubmittedFinance : l.originLabel,
+                    },
                     subtitle: [
                       if (l.createdBy?.name != null) l.createdBy!.name!,
                       if (submitted) formatServerDateTime(l.submittedAt, zone: zone) else t.loanStepNotYet,
                     ].join(' · '),
+                    last: !direkturStep && !ownerStep && !l.cashBacked,
                   ),
-                  PkTimelineStep(
-                    key: const Key('loan-step-direktur'),
-                    state: step(
-                      done: direktur != null,
-                      bad: direktur != null && !direktur.approved,
-                      waiting: waiting && !l.waitingOwner,
+                  if (direkturStep)
+                    PkTimelineStep(
+                      key: const Key('loan-step-direktur'),
+                      state: step(
+                        done: direktur != null,
+                        bad: direktur != null && !direktur.approved,
+                        waiting: waiting && !l.waitingOwner,
+                      ),
+                      title: t.loanStepDirektur,
+                      subtitle: direktur != null
+                          ? decisionText(direktur)
+                          : (waiting && !l.waitingOwner ? t.loanStepWaiting : t.loanStepNotYet),
+                      last: !ownerStep && !l.cashBacked,
                     ),
-                    title: t.loanStepDirektur,
-                    subtitle: direktur != null
-                        ? decisionText(direktur)
-                        : (waiting && !l.waitingOwner ? t.loanStepWaiting : t.loanStepNotYet),
-                    last: !ownerStep && !l.cashBacked,
-                  ),
                   if (ownerStep)
                     PkTimelineStep(
                       key: const Key('loan-step-owner'),

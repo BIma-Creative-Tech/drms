@@ -65,13 +65,14 @@ class IcLoanStatusChip extends StatelessWidget {
 
 // ---------------------------------------------------------------------------------------------------- instruction
 
-/// `/intercompany-loans/new?borrower=&amount=&requests=`: the Owner orders PT X (lender) to lend to the short PT
+/// `/intercompany-loans/new?borrower=&amount=&requests=`: the Owner or Finance (ADR 0034: role in both
+/// PTs) orders PT X (lender) to lend to the short PT
 /// (borrower). Lender list from `GET /intercompany-loans/lenders` (each PT's "Dana tersedia"; PTs short of the amount are
 /// disabled), amount default = the gap, due date default = `defaultDueDate` (+30 days), reason required, the requests
 /// waiting at their final step as optional links (pre-ticked: the request the form was opened from).
 /// Opened from the "Pinjaman antar-PT" list (no `borrower`, user 2026-11-13: APK parity with the web's "+ Perintahkan
-/// pinjaman") the Owner first picks the borrower among the PTs where he is Owner; changing it clears the lender and the
-/// linked requests, as the web form does.
+/// pinjaman") the user first picks the borrower among the PTs where he may instruct; changing it clears the
+/// lender and the linked requests, as the web form does.
 class IcLoanInstructScreen extends ConsumerStatefulWidget {
   const IcLoanInstructScreen({super.key, this.borrowerId, this.amount, this.requestIds = const []});
 
@@ -261,7 +262,7 @@ class _IcLoanInstructScreenState extends ConsumerState<IcLoanInstructScreen> {
     );
   }
 
-  /// Borrower select (opened from the list): the PTs where the caller is Owner.
+  /// Borrower select (opened from the list): the PTs where the caller is Owner or Finance.
   Widget _borrowerPicker(BuildContext context) {
     final t = AppLocalizations.of(context);
     final options = ref.watch(accountProfileProvider)?.loanInstructCompanies ?? const <CompanyMembership>[];

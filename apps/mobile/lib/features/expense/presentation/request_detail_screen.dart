@@ -666,7 +666,11 @@ class _DecisionBar extends ConsumerWidget {
     if (showsReceiptVerifyBar(detail) && !canAck && !canApprove && !canReject) {
       return bar(ReimburseReceiptsBar(detail: detail));
     }
-    if (!canAck && !canApprove && !canReject) return const SizedBox.shrink();
+    if (!canAck && !canApprove && !canReject) {
+      // ADR 0034: Finance / Admin (no decision of their own) instruct the inter-project loan as well
+      if (!detail.allowedActions.contains(instructProjectLoanAction)) return const SizedBox.shrink();
+      return bar(ProjectLoanInstructButton(requestId: detail.id, docNo: detail.docNo, filled: false));
+    }
 
     Future<void> open(Decision decision) async {
       final done = await showDecisionSheet(context, detail: detail, decision: decision);

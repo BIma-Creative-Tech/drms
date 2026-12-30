@@ -241,11 +241,15 @@ class _LoanListScreenState extends ConsumerState<LoanListScreen> {
                           context,
                           'loan-kpi-pending',
                           t.loanKpiPending,
-                          '${sum.pending}',
+                          '${sum.awaitingTransfer}',
                           sum.inboxCount == 0 ? t.loanKpiPendingNone : t.loanKpiPendingMine(sum.inboxCount),
                           icon: Icons.hourglass_top,
                           tone: sum.inboxCount > 0 ? PkTone.warn : PkTone.info,
-                          onTap: () => _set(LoanListFilter(status: LoanStatus.pendingApproval.code)),
+                          onTap: () => _set(
+                            LoanListFilter(
+                              status: (sum.inboxCount > 0 ? LoanStatus.pendingApproval : LoanStatus.approved).code,
+                            ),
+                          ),
                         ),
                         _kpi(
                           context,

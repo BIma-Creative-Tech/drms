@@ -337,7 +337,7 @@ class Loan {
   /// older server = the Direktur step).
   final int? approvalLevel;
 
-  /// `pm` | `finance` — who submitted a manual loan (null: automatic loan or older server).
+  /// `pm` | `finance` | `admin` | `owner` — who submitted a manual loan (null: automatic loan or older server).
   final String? submitterRole;
 
   /// Null for an automatic loan — its lender is [lenderCashAccount] (ADR 0031).
@@ -494,10 +494,11 @@ class LoanPage {
   );
 }
 
-/// Web "Pinjaman antar project" tiles: Menunggu persetujuan, Sisa pinjaman (disetujui · kembali), Terlambat.
+/// Web "Pinjaman antar project" tiles: Menunggu transfer (ADR 0034), Sisa pinjaman (disetujui · kembali), Terlambat.
 class LoanSummary {
   const LoanSummary({
     this.pending = 0,
+    this.awaitingTransfer = 0,
     this.amount = 0,
     this.repaid = 0,
     this.outstanding = 0,
@@ -506,7 +507,11 @@ class LoanSummary {
     this.inboxCount = 0,
     this.canCreate = false,
   });
+  /// Loans submitted before ADR 0034 that still wait for a decision.
   final int pending;
+
+  /// ADR 0034: loans waiting for Finance's transfer.
+  final int awaitingTransfer;
   final int amount;
   final int repaid;
   final int outstanding;
@@ -519,6 +524,7 @@ class LoanSummary {
     final t = _map(j['totals']);
     return LoanSummary(
       pending: _int(t['pending']),
+      awaitingTransfer: _int(t['awaitingTransfer']),
       amount: _int(t['amount']),
       repaid: _int(t['repaid']),
       outstanding: _int(t['outstanding']),
@@ -708,7 +714,8 @@ class LoanProjectOption {
   );
 }
 
-/// `GET /project-loans/options`: borrower projects of the caller (PM) and the open projects of the same PT(s).
+/// `GET /project-loans/options`: borrower projects of the caller (PM; Finance / Admin: every project of the PT) and
+/// the open projects of the same PT(s).
 class LoanOptions {
   const LoanOptions({this.borrowers = const [], this.lenders = const []});
   final List<LoanProjectOption> borrowers;

@@ -100,7 +100,7 @@ void main() {
     expect(find.text('Belum ada pinjaman antar project.'), findsOneWidget);
   });
 
-  testWidgets('form: validation messages, then "Ajukan ke Direktur" confirmed creates with submit', (tester) async {
+  testWidgets('form: validation messages, then "Ajukan pinjaman" confirmed creates with submit', (tester) async {
     final api = FakeLoansApi();
     await pumpScreen(
       tester,
@@ -136,16 +136,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('loan-submit')));
     await tester.pumpAndSettle();
-    expect(find.text('Yakin ingin ajukan ke Direktur?'), findsOneWidget);
+    expect(find.text('Yakin ingin ajukan pinjaman?'), findsOneWidget);
     expect(
-      find.text('Nomor PJ diberikan dan Direktur diberi tahu. Isi pinjaman tidak dapat diubah lagi.'),
+      find.text(
+        'Nomor PJ diberikan dan pinjaman dana langsung masuk Antrian Transfer Finance, tanpa persetujuan. Isi pinjaman '
+        'tidak dapat diubah lagi.',
+      ),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('loan-submit-confirm')));
     await tester.pumpAndSettle();
     expect(api.calls.single, startsWith('create:10:9:barang:150000000:'));
     expect(api.calls.single, endsWith(':true'));
-    expect(find.text('Berhasil: ajukan ke Direktur'), findsOneWidget);
+    expect(find.text('Berhasil: ajukan pinjaman'), findsOneWidget);
   });
 
   testWidgets('form: a user who is no PM of any project gets the notice', (tester) async {
@@ -176,6 +179,8 @@ void main() {
     expect(find.byKey(const Key('loan-action-edit')), findsOneWidget);
     expect(find.text('Rp 150.000.000'), findsOneWidget);
     expect(find.byKey(const Key('loan-outstanding-value')), findsNothing, reason: 'nothing owed before approval');
+    expect(find.byKey(const Key('loan-step-direktur')), findsNothing, reason: 'ADR 0034: no approval');
+    expect(find.byKey(const Key('loan-step-owner')), findsNothing);
     await tester.tap(find.byKey(const Key('loan-action-submit')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('loan-confirm')));
@@ -322,6 +327,29 @@ void main() {
     expect(api.calls, isEmpty, reason: 'executed in the Antrian Transfer, not on the loan page');
   });
 
+  testWidgets('ADR 0034: filed by Admin — submit and transfer steps only, no Direktur / Owner step', (tester) async {
+    await pumpScreen(
+      tester,
+      const LoanDetailScreen(id: 43),
+      auth: _as({Role.finance}),
+      overrides: [
+        loanDetailProvider.overrideWith(
+          (ref, id) async => _loan({
+            ...loanAwaitingJson(),
+            'submitterRole': 'admin',
+            'originLabel': 'Diajukan Admin',
+            'statusLabel': 'Menunggu transfer Finance',
+            'decisions': <Object>[],
+          }),
+        ),
+      ],
+    );
+    expect(find.text('Diajukan Admin'), findsNWidgets(2), reason: 'origin row and the first step');
+    expect(find.byKey(const Key('loan-step-direktur')), findsNothing);
+    expect(find.byKey(const Key('loan-step-owner')), findsNothing);
+    expect(find.byKey(const Key('loan-step-disburse')), findsOneWidget);
+  });
+
   testWidgets('cash-backed repayment request: "Ajukan pengembalian" with a planned date and the repayable amount', (
     tester,
   ) async {
@@ -352,7 +380,7 @@ void main() {
     expect(find.text('Yakin ingin ajukan pengembalian?'), findsOneWidget);
     await confirmPopup(tester);
     expect(api.calls, ['repay:45:60000000:2026-10-21:']);
-    expect(find.text('Pengembalian Rp 60.000.000 diajukan ke Direktur.'), findsOneWidget);
+    expect(find.text('Pengembalian Rp 60.000.000 diajukan. Menunggu transfer Finance.'), findsOneWidget);
   });
 
   testWidgets('repayment requests: status, planned date, decisions, reject reason; Owner approves and rejects', (

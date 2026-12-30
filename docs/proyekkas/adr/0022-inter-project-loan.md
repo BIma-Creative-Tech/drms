@@ -328,3 +328,8 @@ User decisions 2026-10-24 amend §3 (who files), §4 (approval), §7 (repayments
   `approval_level = 1` and follows the new path (the Direktur's approval no longer finalises it). Approved loans keep
   their approval; a cash-backed one not yet disbursed appears as a transfer order (ADR 0031). Overdue reminders, due
   dates, automatic loans (origin `transfer`, created approved) and inter-PT loans (ADR 0029) are unchanged.
+
+## Amendment 2026-12-30 (ADR 0034)
+
+The Direktur / Owner levels of a loan and of a repayment request are removed: both are transfer orders at submit. The
+PT's Admin files too. The levels above apply only to rows submitted before. See [ADR 0034](0034-pinjaman-antar-proyek-tanpa-persetujuan.md).

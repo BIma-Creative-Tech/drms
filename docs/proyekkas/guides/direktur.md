@@ -146,15 +146,13 @@ periode kontrak unit — pelapor lapangan tetap paling lama 14 hari ke belakang.
   mendapat notifikasi "Kas masuk antar-PT". Dashboard → kartu **Arus kas bulanan** → *Tampilkan tanpa antar-PT* untuk
   melihat arus kas gabungan tanpa transfer antar PT (tidak dieliminasi otomatis; Rekap Kas: filter **Antar PT**).
 
-### 6b. Pinjaman antar project (sejak 24 Okt 2026)
+### 6b. Pinjaman antar project (tanpa persetujuan, ADR 0034)
 
-- Pinjaman antar project diajukan **PM project peminjam atau Finance**. Anda memutuskan **level 1 (Direktur)** di
-  **Persetujuan → Pinjaman antar project** atau di detail pinjaman; setelah Anda menyetujui, pinjaman menunggu
-  **persetujuan Owner** (level 2). Penolakan (alasan wajib) di level mana pun mengakhiri pinjaman.
-- Pengembalian pinjaman **dana** juga diajukan (PM peminjam / Finance) dan Anda setujui di level 1, lalu Owner; setelah
-  itu Finance mentransfernya dari Antrian Transfer. Pinjaman barang: pengembalian dicatat langsung.
-- Pengaju tidak memutuskan pengajuannya sendiri (bila Anda satu-satunya Direktur dan mengajukan sebagai PM, Anda boleh
-  memutuskan level Direktur; level Owner tetap oleh Owner).
+- Pinjaman antar project dan pengembaliannya diajukan **PM project peminjam, Finance atau Admin** dan **langsung** masuk
+  Antrian Transfer Finance. Anda tidak perlu menyetujui; Anda diberi tahu lewat notifikasi setiap ada pinjaman baru.
+- Selama belum ditransfer Anda dapat **Batalkan** (alasan wajib) di detail pinjaman atau pengembaliannya.
+- Pinjaman atau pengembalian yang diajukan **sebelum** perubahan ini dan masih menunggu tetap Anda putuskan seperti
+  dulu (Direktur, lalu Owner).
 
 ### 6a. Cek dana & pinjaman antar-PT (ADR 0029)
 
@@ -162,7 +160,8 @@ periode kontrak unit — pelapor lapangan tetap paling lama 14 hari ke belakang.
   cabang lama bertanda site − komitmen = dana tersedia) — informasi; **cek akhir di Owner**. Pada aturan tanpa level Owner, persetujuan
   terakhir Anda sendiri yang ditolak bila dana PT kurang (Owner diberi tahu dan dapat memerintahkan pinjaman antar-PT).
 - Anda dapat melihat **Pinjaman antar-PT** PT Anda (Keuangan → Pinjaman antar-PT) dan diberi tahu saat pinjaman
-  diperintahkan / dicairkan / dikembalikan; perintah dan pembatalan hanya oleh Owner.
+  diperintahkan / dicairkan / dikembalikan; perintah dan pembatalan oleh Owner, atau Finance yang memegang peran itu di
+  kedua PT.
 
 ## 7. Absensi & data pribadi
 
