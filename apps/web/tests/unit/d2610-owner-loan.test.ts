@@ -23,7 +23,7 @@ describe('d2610 fund rule: a mapped project is checked against its cash account 
   })
 
   it('texts: the account, the way out, the waiting loan, the Owner notification', () => {
-    expect(blockedDecisionText(20_000_000, 'Kas Contoh A')).toBe('Dana bebas akun kas Kas Contoh A tidak cukup — kurang Rp 20.000.000. Tolak, atau Owner menginstruksikan pinjaman antar proyek ke akun ini lalu menyetujui setelah Finance mentransfernya.')
+    expect(blockedDecisionText(20_000_000, 'Kas Contoh A')).toBe('Dana bebas akun kas Kas Contoh A tidak cukup — kurang Rp 20.000.000. Tolak, atau Owner, Finance atau Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui setelah Finance mentransfernya.')
     expect(awaitingLoanText('PJ/Q/2610/0001', 5_000, 'Kas A')).toBe('Dana bebas akun kas Kas A kurang Rp 5.000. Pinjaman PJ/Q/2610/0001 menunggu transfer Finance — setujui setelah transfer dieksekusi.')
     expect(FUND_SHORTFALL_PB_EVENT).toBe('expense.fund_shortfall_account')
     expect(renderFundText(FUND_SHORTFALL_PB_DEFAULT.title, { account: 'Kas A', docNo: 'PB/Q/1' })).toBe('Dana akun kas Kas A tidak cukup: PB/Q/1')
@@ -142,6 +142,6 @@ describe('d2610 migrations', () => {
     const oi = src('src/domain/loans/owner-instruct.ts')
     expect(oi.indexOf('loadVisible(req, id, { lock: opts.lock })')).toBeLessThan(oi.indexOf('await lockFunds(req, [companyId!])'))
     const s = src('src/domain/loans/service.ts')
-    expect(s).toContain('if (requestId !== undefined) await recheckInstructedLender(req, fresh)')
+    expect(s).toContain("borrowerAccountId: relId(fresh.borrowerCashAccount)!, at: 'execute' })")
   })
 })

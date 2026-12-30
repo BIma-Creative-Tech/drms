@@ -216,8 +216,8 @@ export const LOAN_ADMIN_VIEWS = {
 }
 
 /**
- * ADR 0029: inter-PT loans ("Pinjaman antar-PT", PJA) — list (D8), the Owner's instruction form (`?borrower=&requests=&
- * amount=` pre-filled from a request's fund panel), detail with cancel (Owner), disbursement + its void (Finance of the
+ * ADR 0029: inter-PT loans ("Pinjaman antar-PT", PJA) — list (D8), the Owner's / Finance's instruction form (`?borrower=&requests=&
+ * amount=` pre-filled from a request's fund panel), detail with cancel (Owner / Finance), disbursement + its void (Finance of the
  * lender, G1), repayment + its void (Finance of the borrower). The disbursement queue is a section of /antrian-transfer.
  * All exact; roles re-checked inside the views and /api/v1/intercompany-loans.
  */

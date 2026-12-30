@@ -237,3 +237,8 @@ tombol instruksi pinjam antar proyek dimana owner diberikan pilihan proyek beser
 - **Migrations:** `20261026_100000_d2610_owner_loan_enums` (`enum_project_loans_submitter_role` += owner),
   `_100100_d2610_owner_loan_schema` (+ .json snapshot: `expense_request_id`, FK, index), `_100200_d2610_owner_loan_guard`.
   No data change: existing requests are re-evaluated at their next decision under the new rule.
+
+## Amendment 2026-12-30 (ADR 0034)
+
+A loan is a transfer order at submit (accounts frozen there), the lender's dana bebas is checked at submit and at the
+transfer, and Finance / Admin may use "Instruksi pinjam antar proyek" as well. See [ADR 0034](0034-pinjaman-antar-proyek-tanpa-persetujuan.md).

@@ -8,7 +8,7 @@ import { actorContext, loadVisible, today, type RequestDoc } from '@/domain/expe
 import { lastLevel, type ApprovalSnapshot } from '@/domain/expense/rules'
 import { allowedActions } from '@/domain/expense/state'
 import { finalStepWaiting, FUND_INSUFFICIENT, fundGap } from '@/domain/fundcheck/rules'
-import { auditFundInsufficient, FUND_VIEW_ROLES, fundCheckEnabled, lockFunds, pbFigures, projectLoansOfRequest, type ProjectLoanRef } from '@/domain/fundcheck/service'
+import { auditFundInsufficient, FUND_PANEL_ROLES, fundCheckEnabled, lockFunds, pbFigures, projectLoansOfRequest, type ProjectLoanRef } from '@/domain/fundcheck/service'
 import { parseBusinessDate } from '@/domain/numbering'
 import { allocateDocNo } from '@/domain/numbering-db'
 import { isClosedProjectStatus } from '@/domain/projects/status'
@@ -16,8 +16,8 @@ import { formatRupiah } from '@/lib/money'
 import { requestMeta } from '@/lib/request-meta'
 import { getRequestTx } from '@/lib/tx'
 
-import { addDays, AUTO_LOAN_DUE_DAYS, instructAmountError, instructedLoanReason, isDate, LENDER_REASON_TEXTS, lenderCandidateReason, REASON_MIN, type LenderCandidateReason } from './rules'
-import { LoanError, loanVars, notifyLoan, type LoanDoc } from './service'
+import { addDays, AUTO_LOAN_DUE_DAYS, instructAmountError, instructedLoanReason, isDate, LENDER_REASON_TEXTS, lenderCandidateReason, REASON_MIN, submitterShort, type LenderCandidateReason, type LoanSubmitterRole } from './rules'
+import { LoanError, loanVars, notifyLoan, supervisorsOf, type LoanDoc } from './service'
 
 /**
  * DRMS 26/10 #1 (ADR 0031 amendment 2026-10-26, user decisions) "Instruksi pinjam antar proyek": an expense request of a
@@ -33,7 +33,10 @@ import { LoanError, loanVars, notifyLoan, type LoanDoc } from './service'
  *   Transfer like every approved loan (Finance notified); Finance executes it (KK lender / KM borrower, the lender's dana
  *   bebas re-checked again — service.ts `executeLoan`), the instructor is notified, and approves the request normally.
  * The request stays waiting at its final decision meanwhile; a second instruction is refused while one waits (the DB
- * index allows one); the existing loan cancel path (Direktur / Owner, before the transfer) frees it again.
+ * index allows one); the existing loan cancel path (before the transfer) frees it again.
+ * ADR 0034 (user 2026-12-30): Finance and Admin of the PT may instruct it too, while the request waits at its final
+ * decision (`submitter_role` finance / admin). Only the LOAN needs no approval: the request itself is still decided by
+ * its final decider (the Owner), who is notified once Finance has transferred.
  */
 
 type Project = { id: number; code: string | null; name: string | null; status: string | null; companyId: number; accountId: number | null; accountName: string | null; accountActive: boolean; pm: number | null }
@@ -79,6 +82,8 @@ type Ctx = {
   needed: number
   shortfall: number
   pending: ProjectLoanRef | null
+  /** Instructed as: the final decider (`owner`), else Finance / Admin of the PT (ADR 0034); null = none of them. */
+  as: Extract<LoanSubmitterRole, 'owner' | 'finance' | 'admin'> | null
   /** null = the caller may instruct now; else the Indonesian reason. */
   cannot: string | null
 }
@@ -88,7 +93,7 @@ async function context(req: PayloadRequest, id: number, opts: { lock?: boolean }
   const doc = await loadVisible(req, id, { lock: opts.lock })
   const companyId = relId((doc as { company?: unknown }).company)
   // cash data (account figures of the PT's projects): the Kas roles of the request's PT only, like the fund panel
-  if (companyId === undefined || !hasRole(req, FUND_VIEW_ROLES, companyId)) fail(403, 'FORBIDDEN', 'Hanya Finance / Direktur / Owner PT pengajuan yang melihat dana akun kas project.')
+  if (companyId === undefined || !hasRole(req, FUND_PANEL_ROLES, companyId)) fail(403, 'FORBIDDEN', 'Hanya Finance / Admin / Direktur / Owner PT pengajuan yang melihat dana akun kas project.')
   const projectId = relId(doc.project)
   const borrower = projectId === undefined ? undefined : (await projectsOf(req, { id: projectId }))[0]
   if (!borrower || borrower.accountId === null) fail(409, 'STATE_CONFLICT', 'Pengajuan ini tidak punya project dengan akun kas (pusat biaya): dana dicek per PT — gunakan pinjaman antar-PT.')
@@ -101,10 +106,11 @@ async function context(req: PayloadRequest, id: number, opts: { lock?: boolean }
   const atFinal = finalStepWaiting({ status: doc.status, currentLevel: doc.currentLevel ?? null, lastLevel: snap ? lastLevel(snap) : null })
   const acts = atFinal ? allowedActions(await actorContext(req, doc)) : []
   const decides = acts.includes('approve') || acts.includes('acknowledge')
+  const as = decides ? 'owner' : hasRole(req, 'pk-finance', companyId) ? 'finance' : hasRole(req, 'pk-admin', companyId) ? 'admin' : null
   const cannot = !atFinal
-    ? 'Instruksi pinjaman hanya di keputusan akhir pengajuan (biasanya Owner).'
-    : !decides
-      ? 'Hanya pemegang keputusan akhir pengajuan ini (Owner) yang dapat menginstruksikan pinjaman antar proyek.'
+    ? 'Instruksi pinjaman hanya saat pengajuan menunggu keputusan akhir (biasanya Owner).'
+    : as === null
+      ? 'Hanya pemegang keputusan akhir pengajuan ini (Owner), Finance atau Admin yang dapat menginstruksikan pinjaman antar proyek.'
       : !(await fundCheckEnabled(req, companyId))
         ? 'Cek dana PT ini belum aktif: pengajuan dapat disetujui tanpa pinjaman.'
         : pending
@@ -112,7 +118,7 @@ async function context(req: PayloadRequest, id: number, opts: { lock?: boolean }
           : shortfall <= 0
             ? 'Dana bebas akun kas project sudah cukup — pengajuan dapat disetujui.'
             : null
-  return { doc, companyId: companyId!, borrower: borrower!, account: { id: f.accountId, name: f.name, balance: f.balance, commitments: f.commitments, available: f.available }, needed, shortfall, pending, cannot }
+  return { doc, companyId: companyId!, borrower: borrower!, account: { id: f.accountId, name: f.name, balance: f.balance, commitments: f.commitments, available: f.available }, needed, shortfall, pending, as, cannot }
 }
 
 const fail = (status: number, code: string, message: string, field?: string): never => {
@@ -179,10 +185,11 @@ export async function instructProjectLoan(req: PayloadRequest, id: number, input
   if (c.cannot !== null) {
     const forbidden = c.cannot.startsWith('Hanya')
     if (forbidden) {
-      await writeAuditDetached(req, [{ action: 'access_denied', docType: 'expense_request', docId: String(id), docNo: c.doc.docNo ?? undefined, field: 'instruct_project_loan', newValue: { status: c.doc.status, roles: userRoles(req) }, reason: 'instruksi pinjam antar proyek: hanya pemegang keputusan akhir (DRMS 26/10)' }])
+      await writeAuditDetached(req, [{ action: 'access_denied', docType: 'expense_request', docId: String(id), docNo: c.doc.docNo ?? undefined, field: 'instruct_project_loan', newValue: { status: c.doc.status, roles: userRoles(req) }, reason: 'instruksi pinjam antar proyek: hanya pemegang keputusan akhir, Finance atau Admin (DRMS 26/10, ADR 0034)' }])
     }
     fail(forbidden ? 403 : 409, forbidden ? 'FORBIDDEN' : 'STATE_CONFLICT', c.cannot, forbidden ? undefined : 'lenderProjectId')
   }
+  const as = c.as ?? 'owner'
   const note = (input.reason ?? '').trim()
   if (note.length < REASON_MIN) fail(400, 'VALIDATION', `Alasan wajib diisi (min. ${REASON_MIN} karakter).`, 'reason')
   const lender = (await projectsOf(req, { id: input.lenderProjectId }))[0]
@@ -219,7 +226,7 @@ export async function instructProjectLoan(req: PayloadRequest, id: number, input
       expenseRequest: id,
       kind: 'dana',
       amount: input.amount,
-      reason: instructedLoanReason(note, docNo),
+      reason: instructedLoanReason(note, docNo, as),
       loanDate,
       dueDate,
       status: 'approved',
@@ -232,7 +239,7 @@ export async function instructProjectLoan(req: PayloadRequest, id: number, input
       decidedBy: uid!,
       approvalCycle: 0,
       approvalLevel: 0,
-      submitterRole: 'owner',
+      submitterRole: as,
       source: requestMeta(req).source === 'apk' ? 'apk' : 'web',
     } as never,
     depth: 0,
@@ -247,7 +254,8 @@ export async function instructProjectLoan(req: PayloadRequest, id: number, input
       docNo: loanNo,
       field: 'ownerInstruction',
       newValue: {
-        ownerInstructed: true,
+        ownerInstructed: as === 'owner',
+        instructedAs: as,
         requestId: id,
         requestNo: c.doc.docNo ?? null,
         amount: input.amount,
@@ -260,7 +268,7 @@ export async function instructProjectLoan(req: PayloadRequest, id: number, input
         lenderCashAccountId: lenderAccount,
         lenderAvailable: lf.available,
       },
-      reason: `Instruksi pinjam antar proyek oleh pemegang keputusan akhir untuk pengajuan ${docNo} (DRMS 26/10, tanpa persetujuan Direktur / Owner terpisah): ${note}`.slice(0, 1000),
+      reason: `Instruksi pinjam antar proyek oleh ${as === 'owner' ? 'pemegang keputusan akhir' : submitterShort(as)} untuk pengajuan ${docNo} (DRMS 26/10, ADR 0034: pinjaman tanpa persetujuan Direktur / Owner terpisah): ${note}`.slice(0, 1000),
       companyId: c.companyId,
     },
   ])
@@ -268,9 +276,11 @@ export async function instructProjectLoan(req: PayloadRequest, id: number, input
     lenderAccount: lf.name,
     borrowerAccount: c.account.name,
     requestNo: docNo,
+    submitter: submitterShort(as),
   })
-  // Finance: the transfer order (existing template); the PMs of both projects: what happened
+  // Finance: the transfer order (existing template); the PMs of both projects (and, ADR 0034, the Direktur / Owner when
+  // Finance or Admin instructed): what happened
   await notifyLoan(req, loan, 'project_loan.disburse_pending', await membersWithRole(req, 'pk-finance', c.companyId), vars)
-  await notifyLoan(req, loan, 'project_loan.owner_instructed', [lender!.pm, c.borrower.pm].filter((x): x is number => x !== null), vars)
+  await notifyLoan(req, loan, 'project_loan.owner_instructed', [lender!.pm, c.borrower.pm, ...(as === 'owner' ? [] : await supervisorsOf(req, c.companyId))].filter((x): x is number => x !== null), vars)
   return loan
 }

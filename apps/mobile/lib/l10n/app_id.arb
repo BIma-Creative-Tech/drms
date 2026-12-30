@@ -2645,7 +2645,7 @@
   "loanNewTitle": "Ajukan pinjaman antar project",
   "loanEditTitle": "Ubah draft pinjaman",
   "loanNotEditable": "Pinjaman ini sudah tidak bisa diubah (bukan Draft lagi atau bukan milik Anda).",
-  "loanNoBorrower": "Pinjaman antar project diajukan oleh PM project peminjam atau Finance. Anda belum menjadi PM project yang aktif.",
+  "loanNoBorrower": "Pinjaman antar project diajukan oleh PM project peminjam, Finance atau Admin. Anda belum menjadi PM project yang aktif.",
   "loanBorrower": "Project peminjam",
   "loanLender": "Project pemberi pinjaman",
   "loanKind": "Jenis",
@@ -2659,15 +2659,16 @@
   "loanOutstanding": "Sisa pinjaman",
   "loanSaveDraft": "Simpan draft",
   "loanSaveChanges": "Simpan perubahan",
-  "loanSubmit": "Ajukan ke Direktur",
+  "loanSubmit": "Ajukan pinjaman",
   "loanSubmitConfirmTitle": "Ajukan pinjaman?",
-  "loanSubmitConfirmBody": "Nomor PJ diberikan dan Direktur diberi tahu. Isi pinjaman tidak dapat diubah lagi.",
-  "loanSubmitted": "Pinjaman diajukan. Menunggu persetujuan Direktur.",
+  "loanSubmitConfirmBody": "Nomor PJ diberikan dan pinjaman dana langsung masuk Antrian Transfer Finance, tanpa persetujuan. Isi pinjaman tidak dapat diubah lagi.",
+  "loanSubmitted": "Pinjaman diajukan. Untuk dana, Finance mentransfer lewat Antrian Transfer.",
   "loanSavedDraft": "Draft pinjaman tersimpan.",
   "loanEdit": "Ubah draft",
   "loanCancel": "Batalkan",
   "loanCancelTitle": "Batalkan pinjaman?",
   "loanCancelPrompt": "Pinjaman dibatalkan (tidak dihapus). Alasan wajib.",
+  "loanCancelReversePrompt": "Dana sudah ditransfer: kas keluar dan kas masuknya dibalik otomatis, dan pinjaman dibatalkan. Transfer bank yang sebenarnya harus dikembalikan sendiri. Alasan wajib.",
   "loanApprove": "Setujui",
   "loanReject": "Tolak",
   "loanApproveTitle": "Setujui {docNo}?",
@@ -2751,7 +2752,7 @@
       }
     }
   },
-  "loanTimeline": "Alur persetujuan",
+  "loanTimeline": "Alur pinjaman",
   "loanStepSubmitted": "Diajukan PM peminjam",
   "loanStepDirektur": "Persetujuan Direktur",
   "loanStepWaiting": "Menunggu",
@@ -2976,8 +2977,8 @@
     }
   },
   "icLoanBorrowerNoAccount": "PT peminjam belum menetapkan rekening penerimaan antar-PT — pinjaman tidak dapat diterima.",
-  "icLoanNoLenders": "Tidak ada PT lain di mana Anda Owner.",
-  "icLoanNotOwner": "Pinjaman antar-PT diperintahkan oleh Owner (peran Owner di PT pemberi dan PT peminjam).",
+  "icLoanNoLenders": "Tidak ada PT lain di mana Anda Owner atau Finance.",
+  "icLoanNotOwner": "Pinjaman antar-PT diperintahkan oleh Owner atau Finance (peran di PT pemberi dan PT peminjam).",
   "icLoanLenderShort": "Dana tersedia tidak cukup untuk nilai ini",
   "icLoanLenderNoAccount": "Pengembalian belum dapat dicatat sampai PT ini menetapkan rekening penerimaan antar-PT.",
   "icLoanAmount": "Nilai pinjaman",
@@ -3739,9 +3740,9 @@
   "voidTransferEmpty": "Tidak ada transfer yang bisa dibatalkan.",
   "voidTransferFinanceOnly": "Void: Finance PT ini",
   "loanListTitle": "Pinjaman antar project",
-  "loanListNote": "Diajukan PM project peminjam · disetujui Direktur · dana antar pusat biaya berbeda dicairkan Finance (kas keluar/masuk) · otomatis bila transfer dibayar dari akun lain",
-  "loanKpiPending": "Menunggu persetujuan",
-  "loanKpiPendingNone": "Tidak ada yang menunggu Anda ✓",
+  "loanListNote": "Diajukan PM project peminjam, Finance atau Admin, tanpa persetujuan · dana ditransfer Finance lewat Antrian Transfer (kas keluar/masuk) · otomatis bila transfer dibayar dari akun lain",
+  "loanKpiPending": "Menunggu transfer",
+  "loanKpiPendingNone": "Antrian Transfer Finance",
   "loanKpiPendingMine": "{count} menunggu keputusan Anda",
   "@loanKpiPendingMine": {
     "placeholders": {
@@ -3785,7 +3786,7 @@
   "loanListEmpty": "Belum ada pinjaman antar project.",
   "loanListEmptyFiltered": "Tidak ada pinjaman untuk filter ini.",
   "icLoanListTitle": "Pinjaman antar-PT",
-  "icLoanListNote": "Diperintahkan Owner · dicairkan Finance PT pemberi · dikembalikan Finance PT peminjam · uang nyata antar PT grup (KK + KM otomatis), tanpa bunga",
+  "icLoanListNote": "Diperintahkan Owner atau Finance · dicairkan Finance PT pemberi · dikembalikan Finance PT peminjam · uang nyata antar PT grup (KK + KM otomatis), tanpa bunga",
   "icLoanKpiReceivable": "Piutang antar-PT (sisa)",
   "icLoanKpiPayable": "Hutang antar-PT (sisa)",
   "icLoanKpiOverdueSub": "Sisa yang lewat jatuh tempo",
@@ -4507,9 +4508,9 @@
   },
   "loanCashWaiting": "Menunggu transfer Finance (Antrian Transfer)",
   "loanCashCancelled": "Dibatalkan (jurnal balik)",
-  "loanCashTbd": "Ditentukan saat disetujui (dana → ditransfer Finance lewat Antrian Transfer)",
+  "loanCashTbd": "Ditentukan saat diajukan (dana → ditransfer Finance lewat Antrian Transfer)",
   "loanCashNone": "Tanpa transaksi kas (barang, atau pinjaman lama dengan pusat biaya sama)",
-  "loanAwaitingDisbursement": "Disetujui — menunggu Finance mentransfer dana dari {lender} ke {borrower} lewat Antrian Transfer.",
+  "loanAwaitingDisbursement": "Menunggu Finance mentransfer dana dari {lender} ke {borrower} lewat Antrian Transfer.",
   "@loanAwaitingDisbursement": {
     "placeholders": {
       "lender": {
@@ -4577,7 +4578,7 @@
       }
     }
   },
-  "loanRepayRequestHint": "Disetujui Direktur lalu Owner, kemudian ditransfer Finance lewat Antrian Transfer (kas keluar dari pusat biaya peminjam, kas masuk ke pusat biaya pemberi).",
+  "loanRepayRequestHint": "Tanpa persetujuan: langsung masuk Antrian Transfer Finance (kas keluar dari pusat biaya peminjam, kas masuk ke pusat biaya pemberi).",
   "loanRepayable": "Dapat diajukan {amount}",
   "@loanRepayable": {
     "placeholders": {
@@ -4587,7 +4588,7 @@
     }
   },
   "loanRepayPlannedDate": "Rencana tanggal pengembalian",
-  "loanRepayRequested": "Pengembalian {amount} diajukan ke Direktur.",
+  "loanRepayRequested": "Pengembalian {amount} diajukan. Menunggu transfer Finance.",
   "@loanRepayRequested": {
     "placeholders": {
       "amount": {
@@ -4856,7 +4857,7 @@
   },
   "pliChooseLender": "Pilih project pemberi pinjaman.",
   "pliContinue": "Lanjut",
-  "pliConfirmNote": "Pinjaman langsung disetujui dan masuk Antrian Transfer Finance. Pengajuan tetap menunggu keputusan Anda; setujui setelah Finance mentransfer pinjaman.",
+  "pliConfirmNote": "Pinjaman langsung disetujui dan masuk Antrian Transfer Finance. Pengajuan tetap menunggu persetujuan akhir, setelah Finance mentransfer pinjaman.",
   "pliConfirmFrom": "Pemberi: {project} — akun kas {account}",
   "@pliConfirmFrom": {
     "placeholders": {
@@ -4895,7 +4896,7 @@
       }
     }
   },
-  "pliDone": "Pinjaman {amount} dari {project} masuk Antrian Transfer Finance. Setujui pengajuan setelah transfer dieksekusi.",
+  "pliDone": "Pinjaman {amount} dari {project} masuk Antrian Transfer Finance. Pengajuan dapat disetujui setelah transfer dieksekusi.",
   "@pliDone": {
     "placeholders": {
       "amount": {

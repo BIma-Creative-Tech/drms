@@ -19,7 +19,7 @@ export type RequestActionsProps = {
   historyHref: string
   /**
    * DRMS 26/10 #1: "Instruksi pinjam antar proyek" next to the disabled "Setujui" — the server lists
-   * `instruct_project_loan` (final decider, the project's cash account short, no instructed loan waiting).
+   * `instruct_project_loan` (final decider, or — ADR 0034 — Finance / Admin; the project's cash account short, no instructed loan waiting).
    */
   instructProjectLoan?: boolean
   docNo?: string | null

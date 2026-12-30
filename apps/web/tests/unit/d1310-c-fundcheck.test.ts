@@ -188,17 +188,17 @@ describe('ADR 0029 §3 loan rules', () => {
     expect(isOverdue({ ...l, status: 'instructed' }, '2026-12-01')).toBe(false)
   })
 
-  it('§4 actions: Owner cancels; lender Finance disburses (never the creator, G1) and voids it without repayments; borrower Finance repays', () => {
-    const none = { owner: false, financeLender: false, financeBorrower: false, creator: false }
-    expect(icLoanAllowedActions('instructed', 0, { ...none, owner: true, creator: true })).toEqual(['cancel'])
+  it('§4 actions (ADR 0034): the instructor (Owner / Finance of both PTs) cancels; lender Finance disburses (his own instruction too) and voids it without repayments; borrower Finance repays', () => {
+    const none = { instructor: false, financeLender: false, financeBorrower: false }
+    expect(icLoanAllowedActions('instructed', 0, { ...none, instructor: true })).toEqual(['cancel'])
     expect(icLoanAllowedActions('instructed', 0, { ...none, financeLender: true })).toEqual(['disburse'])
-    expect(icLoanAllowedActions('instructed', 0, { ...none, financeLender: true, creator: true })).toEqual([]) // G1
+    expect(icLoanAllowedActions('instructed', 0, { ...none, financeLender: true, instructor: true })).toEqual(['cancel', 'disburse'])
     expect(icLoanAllowedActions('disbursed', 0, { ...none, financeLender: true })).toEqual(['void_disbursement'])
     expect(icLoanAllowedActions('disbursed', 0, { ...none, financeBorrower: true })).toEqual(['repay'])
     expect(icLoanAllowedActions('partially_repaid', 10, { ...none, financeLender: true })).toEqual([]) // LOAN_HAS_REPAYMENTS
     expect(icLoanAllowedActions('partially_repaid', 10, { ...none, financeBorrower: true })).toEqual(['repay', 'void_repayment'])
     expect(icLoanAllowedActions('repaid', 100, { ...none, financeBorrower: true })).toEqual(['void_repayment'])
-    expect(icLoanAllowedActions('cancelled', 0, { owner: true, financeLender: true, financeBorrower: true, creator: false })).toEqual([])
+    expect(icLoanAllowedActions('cancelled', 0, { instructor: true, financeLender: true, financeBorrower: true })).toEqual([])
   })
 
   it('accounting legs (§3.9): KK of a disbursement = given, KM = received; repayment KK = repaid_out, KM = repaid_in', () => {
@@ -302,7 +302,7 @@ describe('ADR 0029 §6 API contract', () => {
     expect(CashEntryIntercompany.shape).toHaveProperty('loanLeg')
   })
 
-  it('/me capabilities: Owner (stored) instructs, Finance (stored) disburses, fundCheckEnabled per PT', () => {
+  it('/me capabilities: Owner (stored) instructs (ADR 0034: Finance too, with the role in both PTs), Finance (stored) disburses, fundCheckEnabled per PT', () => {
     const user = withCompanyContext(
       { id: 7 },
       [
@@ -316,7 +316,7 @@ describe('ADR 0029 §6 API contract', () => {
     const c1 = meCapabilities(req, ['pk-principal', 'pk-owner'], { company: 1, fundCheckEnabled: true })
     expect(c1).toMatchObject({ instructIntercompanyLoan: true, disburseIntercompanyLoan: false, fundCheckEnabled: true })
     const c2 = meCapabilities(req, ['pk-finance'], { company: 2 })
-    expect(c2).toMatchObject({ instructIntercompanyLoan: false, disburseIntercompanyLoan: true, fundCheckEnabled: false })
+    expect(c2).toMatchObject({ instructIntercompanyLoan: true, disburseIntercompanyLoan: true, fundCheckEnabled: false })
     expect(Capabilities.safeParse(c2).success).toBe(true)
     expect(Capabilities.safeParse({ ...capabilitiesOf(['pk-finance']), intercompanyPayment: true }).success).toBe(false) // the new fields are required
   })

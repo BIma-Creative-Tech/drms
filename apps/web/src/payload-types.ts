@@ -2080,7 +2080,7 @@ export interface ProjectLoan {
   cancelReason?: string | null;
   approvalCycle?: number | null;
   approvalLevel?: number | null;
-  submitterRole?: ('pm' | 'finance' | 'owner') | null;
+  submitterRole?: ('pm' | 'finance' | 'owner' | 'admin') | null;
   g1Exception?: string | null;
   source?: ('web' | 'apk') | null;
   uuid?: string | null;

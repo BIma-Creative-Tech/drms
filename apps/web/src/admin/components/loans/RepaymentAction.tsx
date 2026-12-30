@@ -14,9 +14,9 @@ import { fieldErrors, newIdemKey, sendJson } from '../kas/client'
  * ADR 0022 §7: "Catat pengembalian" — button + native modal <dialog> (focus trap, Esc closes) with nominal (Rupiah,
  * ≤ sisa pinjaman), tanggal (default today, between the loan date and today) and an optional note. POST
  * /api/v1/project-loans/:id/repayments with one Idempotency-Key per opened dialog / content version. No Direktur
- * approval (Q-L7); the server re-checks role (borrower PM / Finance), status and amount. Styles: KAS_STYLE.
+ * approval (Q-L7); the server re-checks role (borrower PM / Finance / Admin), status and amount. Styles: KAS_STYLE.
  * DRMS 24/10 #12 (`request`): a cash-backed loan — "Ajukan pengembalian": nominal ≤ the part not yet requested,
- * RENCANA tanggal (≥ loan date, may be in the future); then Direktur → Owner → Antrian Transfer Finance.
+ * RENCANA tanggal (≥ loan date, may be in the future); ADR 0034: straight to Antrian Transfer Finance, no approval.
  * DRMS 24/10: "Yakin ingin catat / ajukan pengembalian …?" (nominal, tanggal, sisa) on top of the dialog, result popup
  * after.
  */
@@ -67,7 +67,7 @@ export function RepaymentAction({ loanId, outstanding, loanDate, today, request 
         [request ? 'Sisa yang belum diajukan setelah ini' : 'Sisa setelah ini', formatRupiah(outstanding - v)],
         ['Catatan', note.trim() || null],
       ],
-      description: request ? 'Disetujui Direktur lalu Owner, kemudian ditransfer Finance lewat Antrian Transfer.' : undefined,
+      description: request ? 'Tanpa persetujuan: langsung masuk Antrian Transfer Finance.' : undefined,
       confirmLabel: confirmLabel(action),
     })
     if (!yes) return
@@ -84,7 +84,7 @@ export function RepaymentAction({ loanId, outstanding, loanDate, today, request 
       showResult({
         ok: true,
         title: successTitle(action, doc.object),
-        message: request ? `Pengembalian ${formatRupiah(v)} diajukan ke Direktur.` : `Pengembalian ${formatRupiah(v)} tercatat; Direktur dan PM pemberi diberi tahu.`,
+        message: request ? `Pengembalian ${formatRupiah(v)} diajukan dan diteruskan ke Finance (Antrian Transfer).` : `Pengembalian ${formatRupiah(v)} tercatat; Direktur, Owner dan PM pemberi diberi tahu.`,
       })
       router.refresh()
     } catch {
@@ -105,8 +105,8 @@ export function RepaymentAction({ loanId, outstanding, loanDate, today, request 
           <h2 id={`${uid}-t`}>{request ? 'Ajukan pengembalian' : 'Catat pengembalian'}</h2>
           <div className="desc">
             {request
-              ? `Maksimal ${formatRupiah(outstanding)} (sisa pinjaman yang belum diajukan). Disetujui Direktur lalu Owner, kemudian ditransfer Finance lewat Antrian Transfer (kas keluar dari pusat biaya peminjam, kas masuk ke pemberi).`
-              : `Sisa pinjaman ${formatRupiah(outstanding)}. Tanpa persetujuan Direktur; Direktur dan PM pemberi diberi tahu. Salah catat dibatalkan (void) dengan alasan.`}
+              ? `Maksimal ${formatRupiah(outstanding)} (sisa pinjaman yang belum diajukan). Tanpa persetujuan; langsung ditransfer Finance lewat Antrian Transfer (kas keluar dari pusat biaya peminjam, kas masuk ke pemberi).`
+              : `Sisa pinjaman ${formatRupiah(outstanding)}. Tanpa persetujuan; Direktur, Owner dan PM pemberi diberi tahu. Salah catat dibatalkan (void) dengan alasan.`}
           </div>
           <div className="pk-fld">
             <label htmlFor={`${uid}-a`}>

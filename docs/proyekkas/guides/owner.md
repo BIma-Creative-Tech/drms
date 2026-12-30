@@ -57,8 +57,8 @@ sendiri saat **Kirim**) **ditolak bila dana PT tidak cukup**:
   pilih **PT pemberi** (daftar PT tempat Anda Owner dengan dana tersedianya; PT yang kurang tidak bisa dipilih), nilai
   (default = kekurangannya; **"Hitung untuk semua pengajuan yang menunggu"** menjumlahkan semua pengajuan yang tertahan),
   **jatuh tempo** (default 30 hari), alasan. Tanpa bunga. Nomor `PJA/<PT pemberi>/…`; nilai itu langsung dicadangkan di
-  PT pemberi dan **Finance PT pemberi** mendapat tugas mencairkan (Anda sendiri tidak boleh mencairkannya walau juga
-  Finance di sana).
+  PT pemberi dan **Finance PT pemberi** mendapat tugas mencairkan. Finance yang memegang peran Finance
+  di kedua PT juga dapat memerintahkan pinjaman antar-PT (ADR 0034).
 - Setelah dana masuk Anda mendapat notifikasi "Dana pinjaman … masuk … siap disetujui". **Setujui ulang** pengajuannya —
   cek dana diulang saat itu; tidak ada yang disetujui otomatis.
 - Perintah yang belum dicairkan bisa Anda **batalkan** (alasan) di detail pinjaman. Pengembalian dicatat Finance PT
@@ -66,15 +66,14 @@ sendiri saat **Kirim**) **ditolak bila dana PT tidak cukup**:
 - Dashboard Direktur/Owner: kartu **"Dana tersedia & pinjaman antar-PT"** (dana tersedia, piutang / hutang antar-PT,
   terlambat per PT).
 
-## 3. Pinjaman antar project: level Owner (sejak 24 Okt 2026)
+## 3. Pinjaman antar project (tanpa persetujuan, ADR 0034)
 
-- Pinjaman antar project (diajukan PM project peminjam atau Finance) dan **pengembalian pinjaman dana** disetujui
-  **Direktur lalu Anda (Owner)**. Setelah Direktur menyetujui, item muncul di **Persetujuan → Pinjaman antar project**
-  (APK: Persetujuan) dengan langkah "Persetujuan Owner": **Setujui** atau **Tolak** (alasan wajib).
-- Setelah Anda menyetujui, pinjaman / pengembalian dana masuk **Antrian Transfer** Finance; Finance mengeksekusi
-  transfernya (kas keluar / masuk di pusat biaya masing-masing project).
-- Anda tidak memutuskan level Direktur, dan tidak memutuskan pengajuan yang Anda ajukan sendiri. Bila PT tidak punya
-  Owner aktif, pengajuan pinjaman ditolak.
+- Pinjaman antar project dan pengembaliannya **tidak lagi menunggu persetujuan Anda**. PM project peminjam, Finance atau
+  Admin mengajukan; Finance langsung mentransfer dari Antrian Transfer. Anda diberi tahu setiap ada pinjaman baru.
+- Selama belum ditransfer Anda dapat **Batalkan** (alasan) di detail pinjaman.
+- **Pengajuan biaya tidak berubah:** persetujuan terakhir tetap di Anda, termasuk pengajuan yang dananya ditutup lewat
+  **Instruksi pinjam antar proyek** (sekarang juga dapat dilakukan Finance dan Admin).
+- Pinjaman atau pengembalian yang diajukan sebelum perubahan ini dan masih menunggu tetap dapat Anda setujui / tolak.
 
 ## 3a. Yang tetap hanya Direktur
 

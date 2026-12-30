@@ -376,7 +376,7 @@ export const FundCheck = z
           id,
           docNo: z.string().nullable(),
           status: z.string(),
-          statusLabel: z.string().meta({ description: 'Indonesian label (GET /project-loans), e.g. "Disetujui – menunggu transfer Finance".' }),
+          statusLabel: z.string().meta({ description: 'Indonesian label (GET /project-loans), e.g. "Menunggu transfer Finance".' }),
           amount: rupiah,
           awaitingTransfer: z.boolean().meta({ description: 'Approved, transfer order in Antrian Transfer not executed yet.' }),
           lenderProject: z.object({ id, code: z.string().nullable(), name: z.string().nullable() }).nullable(),
@@ -595,7 +595,7 @@ export const ExpenseRequestDetail = ExpenseRequestListItem.extend({
   allowedActions: z.array(ActionEnum).meta({ description: 'UI hint; the server re-checks every action.' }),
   fundCheck: FundCheck.nullable().meta({
     description:
-      'ADR 0029 §2 "Ketersediaan dana PT": for Finance / Direktur / Owner of the request\'s PT while the request waits for a decision (any step; read-only before the final one) or is the Owner\'s own Draft; null otherwise. `blocked` = the next decision (or the Owner\'s submit) is refused with 409 FUND_INSUFFICIENT — show "Setujui" disabled with `blockedText`, keep "Tolak"; `instruct_loan` in allowedActions opens the loan instruction (amount default = gap).',
+      'ADR 0029 §2 "Ketersediaan dana PT": for Finance / Admin (ADR 0034) / Direktur / Owner of the request\'s PT while the request waits for a decision (any step; read-only before the final one) or is the Owner\'s own Draft; null otherwise. `blocked` = the next decision (or the Owner\'s submit) is refused with 409 FUND_INSUFFICIENT — show "Setujui" disabled with `blockedText`, keep "Tolak"; `instruct_loan` in allowedActions opens the loan instruction (amount default = gap); `instruct_project_loan` = the final decider, Finance or Admin while the project\'s cash account is short.',
   }),
   direkturSignature: z
     .object({ name: z.string(), title: z.string().nullable(), signatureId: id })

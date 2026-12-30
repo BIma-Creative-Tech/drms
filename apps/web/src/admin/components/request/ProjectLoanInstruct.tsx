@@ -12,7 +12,7 @@ import { isMultilineText } from '../WrapText'
 
 /**
  * DRMS 26/10 #1 (ADR 0031 amendment 2026-10-26) "Instruksi pinjam antar proyek" — the final decider's button next to
- * the disabled "Setujui" (request page action bar, approval inbox row). Opens a dialog that loads
+ * the disabled "Setujui", ADR 0034: also Finance's / Admin's (request page action bar, approval inbox row). Opens a dialog that loads
  * GET /api/v1/expense-requests/{id}/project-loan-lenders: the request project's cash account (dana bebas, kurang), the
  * open projects of the same PT with their own account and its dana bebas (not eligible ones disabled with the reason),
  * the amount (default = the shortfall, min = shortfall, max = the chosen account's dana bebas), the due date and the
@@ -132,7 +132,7 @@ export function ProjectLoanInstruct({ requestId, docNo, buttonClassName, testId 
         ['Nilai pinjaman', rp(value)],
         ['Jatuh tempo', dueDate],
       ],
-      description: 'Pinjaman langsung disetujui dan masuk Antrian Transfer Finance. Pengajuan tetap menunggu keputusan Anda; setujui setelah Finance mentransfer pinjaman.',
+      description: 'Pinjaman tidak memerlukan persetujuan dan langsung masuk Antrian Transfer Finance. Pengajuan biayanya tetap menunggu keputusan akhir (Owner), dan dapat disetujui setelah Finance mentransfer pinjaman.',
       confirmLabel: confirmLabel('instruksikan'),
       testId,
     })
@@ -149,7 +149,7 @@ export function ProjectLoanInstruct({ requestId, docNo, buttonClassName, testId 
       }
       const pending = (r.data as { fundCheck?: { projectLoans?: Array<{ docNo: string | null; awaitingTransfer: boolean }> } } | null)?.fundCheck?.projectLoans?.find((l) => l.awaitingTransfer)
       ref.current?.close()
-      showResult({ ok: true, title: successTitle(LABEL, object), message: `Pinjaman ${pending?.docNo ?? ''} ${rp(value)} dari ${projectText(chosen.project)} masuk Antrian Transfer Finance. Setujui pengajuan setelah transfer dieksekusi.`.replace(/\s+/g, ' '), testId })
+      showResult({ ok: true, title: successTitle(LABEL, object), message: `Pinjaman ${pending?.docNo ?? ''} ${rp(value)} dari ${projectText(chosen.project)} masuk Antrian Transfer Finance. Pengajuan dapat disetujui setelah transfer dieksekusi.`.replace(/\s+/g, ' '), testId })
       router.refresh()
     } catch {
       const msg = 'Gagal menghubungi server. Coba lagi — permintaan yang sama tidak akan tercatat dua kali.'

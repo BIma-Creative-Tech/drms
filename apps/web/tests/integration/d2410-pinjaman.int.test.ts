@@ -7,6 +7,7 @@ import { resetRateLimits } from '@/lib/rate-limit'
 
 import { auditRows, companyId, getTestPayload, installLocalJwks, sqlAs, sqlError } from './helpers'
 import { api, makeFlowUser, makeWorld, sysCreate, type FlowUser, type World } from './flow-world'
+import { legacyRepayment, legacySubmit } from './loan-legacy'
 
 /**
  * DRMS 24/10 #10–#12 (ADR 0022 / 0031 amendment 2026-10-24) through the real API + DB guards:
@@ -17,6 +18,8 @@ import { api, makeFlowUser, makeWorld, sysCreate, type FlowUser, type World } fr
  * - repayment requests: PM / Finance submit (planned date, ≤ the part not yet requested), Direktur → Owner, reject /
  *   cancel with reason, transfer order executed by Finance (KK borrower / KM lender, tagged), DB lifecycle guard;
  * - the Persetujuan inbox carries repayment requests at the caller's level; no Owner → 409. Fictional data only.
+ * 2026-12-30 (ADR 0034): loans and repayments become transfer orders at submit; the decision rules (levels, G1, inbox,
+ * reject) are covered with rows seeded as the previous server wrote them (`legacySubmit` / `legacyRepayment`).
  */
 let w: World
 let principal: FlowUser
@@ -56,19 +59,24 @@ afterAll(async () => {
   await (await getTestPayload()).destroy()
 })
 
-describe('1. Finance files; Direktur → Owner (G1 in service and DB); Finance executes its own order', () => {
+describe('1. Finance files and executes its own order; a loan submitted before ADR 0034: Direktur → Owner (G1 in service and DB)', () => {
   let loan = 0
+  let filed = 0
 
-  it('Finance creates + submits for the borrower project (any open project of its PT); the borrower PM is notified', async () => {
+  it('Finance creates + submits for the borrower project (any open project of its PT); a transfer order at once; the borrower PM, Direktur and Owner are informed', async () => {
     const opts = await api('GET', `${L}/options`, w.users.finance)
     expect(opts.body.borrowers.map((p: { id: number }) => p.id)).toEqual(expect.arrayContaining([w.project, projectB]))
     const c = await api('POST', L, w.users.finance, { borrowerProjectId: w.project, lenderProjectId: projectB, amount: 3_000_000, reason: 'Termin klien belum cair (Finance)', dueDate: addDays(today, 30), submit: true }, key())
     expect(c.status, JSON.stringify(c.body)).toBe(201)
-    loan = c.body.id
-    expect(c.body).toMatchObject({ status: 'pending_approval', approvalLevel: 1, submitterRole: 'finance', originLabel: 'Diajukan Finance', createdBy: { id: w.users.finance.id } })
-    expect(await notified(loan, 'project_loan.filed')).toEqual([w.users.pm.id])
-    expect(await notified(loan, 'project_loan.pending')).toEqual(expect.arrayContaining([w.users.owner.id, w.users.owner2.id]))
-    expect(await notified(loan, 'project_loan.pending')).not.toContain(principal.id)
+    filed = c.body.id
+    expect(c.body).toMatchObject({ status: 'approved', approvalLevel: null, statusLabel: 'Menunggu transfer Finance', cashBacked: true, awaitingDisbursement: true, decisions: [], submitterRole: 'finance', originLabel: 'Diajukan Finance', createdBy: { id: w.users.finance.id } })
+    expect(await notified(filed, 'project_loan.filed')).toEqual(expect.arrayContaining([w.users.pm.id, w.users.owner.id, w.users.owner2.id, principal.id]))
+    expect(await notified(filed, 'project_loan.pending')).toEqual([])
+    expect(await notified(filed, 'project_loan.disburse_pending')).toContain(w.users.finance2.id)
+    const old = await api('POST', L, w.users.finance, { borrowerProjectId: w.project, lenderProjectId: projectB, amount: 3_000_000, reason: 'Diajukan sebelum ADR 0034', dueDate: addDays(today, 30) }, key())
+    expect(old.status, JSON.stringify(old.body)).toBe(201)
+    loan = old.body.id
+    await legacySubmit(loan)
   })
 
   it('DB: no level 2 before an approved level 1, level 2 only by an Owner, the level and the approval follow the rows', async () => {
@@ -99,6 +107,7 @@ describe('1. Finance files; Direktur → Owner (G1 in service and DB); Finance e
   })
 
   it('the submitting Finance user may execute the order (legacy /disburse = same execution), audited selfExecuted; tags both projects', async () => {
+    const loan = filed
     const order = (await api('GET', `${L}/transfer-orders`, w.users.finance)).body.items.find((i: { key: string }) => i.key === `loan-${loan}`)
     expect(order).toMatchObject({ selfSubmitted: true, canExecute: true, minDate: today, today })
     const d = await act(w.users.finance, loan, 'disburse', { disburseDate: today })
@@ -121,27 +130,31 @@ describe('2. repayment requests (#12)', () => {
     const c = await api('POST', L, w.users.pm, { borrowerProjectId: w.project, lenderProjectId: projectB, amount: 4_000_000, reason: 'Bayar material dulu', dueDate: addDays(today, 60), submit: true }, key())
     expect(c.status, JSON.stringify(c.body)).toBe(201)
     loan = c.body.id
-    for (const u of [w.users.owner, principal]) expect((await act(u, loan, 'approve')).status).toBe(200)
     expect((await act(w.users.finance, loan, 'execute')).status).toBe(200)
   })
 
-  it('PM submits (planned date may be in the future); the open request reserves the outstanding; Staff / lender PM refused', async () => {
+  it('PM submits (planned date may be in the future); a transfer order at once (ADR 0034) that reserves the outstanding; Staff / lender PM refused', async () => {
     expect((await act(w.users.otherPm, loan, 'repayments', { amount: 1_000 })).status).toBe(403)
     expect((await act(w.users.staffA, loan, 'repayments', { amount: 1_000 })).status).toBe(404)
     const r = await act(w.users.pm, loan, 'repayments', { amount: 1_500_000, repayDate: addDays(today, 10), note: 'Termin 1' })
     expect(r.status, JSON.stringify(r.body)).toBe(201)
     expect(r.body).toMatchObject({ status: 'approved', repaidTotal: 0, outstanding: 4_000_000, repayableAmount: 2_500_000, repaymentNeedsApproval: true })
     const row = r.body.repayments[0]
-    expect(row).toMatchObject({ status: 'pending_approval', statusLabel: 'Menunggu persetujuan Direktur', approvalLevel: 1, plannedDate: addDays(today, 10), seq: null, cash: null, allowedActions: ['cancel'] })
-    expect(await notified(loan, 'project_loan.repayment_pending')).toEqual(expect.arrayContaining([w.users.owner.id, w.users.owner2.id]))
+    expect(row).toMatchObject({ status: 'approved', statusLabel: 'Menunggu transfer Finance', approvalLevel: null, plannedDate: addDays(today, 10), seq: null, cash: null, allowedActions: ['cancel'] })
+    expect(await notified(loan, 'project_loan.repayment_pending')).toEqual([])
+    expect(await notified(loan, 'project_loan.repayment_transfer_pending')).toEqual(expect.arrayContaining([w.users.finance.id, w.users.finance2.id]))
     const over = await act(w.users.finance, loan, 'repayments', { amount: 2_500_001 })
     expect(over.status).toBe(400)
     expect(over.body.errors?.[0]?.path).toBe('amount')
     expect((await act(w.users.finance, loan, 'repayments', { amount: 1_000, repayDate: addDays(today, -400) })).status).toBe(400) // before the loan date
+    const c = await act(w.users.finance, loan, `repayments/${row.id}/cancel`, { reason: 'Saldo peminjam belum masuk' }) // Finance refuses with a reason
+    expect(c.status, JSON.stringify(c.body)).toBe(200)
+    expect(c.body.repayableAmount).toBe(4_000_000)
+    expect(await notified(loan, 'project_loan.repayment_cancelled')).toContain(w.users.pm.id)
   })
 
-  it('inbox at the caller\'s level; level 1 Direktur, level 2 Owner; the Owner rejects with a reason', async () => {
-    const rid = (await api('GET', `${L}/${loan}`, w.users.pm)).body.repayments[0].id as number
+  it('a request made before ADR 0034: inbox at the caller\'s level; level 1 Direktur, level 2 Owner; the Owner rejects with a reason', async () => {
+    const rid = await legacyRepayment(loan, w.users.pm.id, 1_500_000, addDays(today, 10))
     const dirInbox = (await api('GET', `${L}/inbox`, w.users.owner)).body
     expect(dirInbox.repayments.map((x: { id: number }) => x.id)).toContain(rid)
     expect(dirInbox.repayments.find((x: { id: number }) => x.id === rid)).toMatchObject({ loanId: loan, amount: 1_500_000, approvalLevel: 1, submittedBy: { id: w.users.pm.id } })
@@ -166,17 +179,15 @@ describe('2. repayment requests (#12)', () => {
     ])
   })
 
-  it('cancel: the submitter while pending, Finance once approved (reason); DB refuses a skipped step', async () => {
-    const a = await act(w.users.pm, loan, 'repayments', { amount: 500_000 })
-    const r1 = (a.body.repayments as Array<{ id: number; status: string }>).find((x) => x.status === 'pending_approval')!.id
+  it('cancel (reason): the submitter or Finance until the transfer, not the lender PM; DB refuses a skipped step', async () => {
+    const r1 = await legacyRepayment(loan, w.users.pm.id, 500_000, today)
     expect((await sqlError('app', `UPDATE project_loan_repayments SET status = 'approved', decided_at = now() WHERE id = ${r1}`))?.code).toBe('42501')
-    expect((await act(w.users.finance, loan, `repayments/${r1}/cancel`, { reason: 'bukan saya' })).status).toBe(403)
+    expect((await act(w.users.otherPm, loan, `repayments/${r1}/cancel`, { reason: 'bukan saya' })).status).toBe(403)
     const c1 = await act(w.users.pm, loan, `repayments/${r1}/cancel`, { reason: 'Salah nominal' })
     expect(c1.status, JSON.stringify(c1.body)).toBe(200)
     expect(repayment(c1.body, r1)).toMatchObject({ status: 'cancelled', cancelReason: 'Salah nominal' })
     const b = await act(w.users.finance, loan, 'repayments', { amount: 700_000 })
-    const r2 = (b.body.repayments as Array<{ id: number; status: string }>).find((x) => x.status === 'pending_approval')!.id
-    for (const u of [w.users.owner, principal]) expect((await act(u, loan, `repayments/${r2}/approve`)).status).toBe(200)
+    const r2 = (b.body.repayments as Array<{ id: number; status: string }>).find((x) => x.status === 'approved')!.id
     const order = (await api('GET', `${L}/transfer-orders`, w.users.finance)).body.items.find((i: { key: string }) => i.key === `repayment-${r2}`)
     expect(order).toMatchObject({ kind: 'repayment', amount: 700_000, fromAccount: { id: w.cashAccount }, toAccount: { id: accB }, selfSubmitted: true })
     const c2 = await act(w.users.finance, loan, `repayments/${r2}/cancel`, { reason: 'Diganti pengajuan baru' })
@@ -185,10 +196,9 @@ describe('2. repayment requests (#12)', () => {
     expect((await act(w.users.finance, loan, `repayments/${r2}/execute`)).status).toBe(409)
   })
 
-  it('approved order executed by Finance: KK borrower (borrower project) + KM lender (lender project); Sebagian kembali; void reverses', async () => {
+  it('order executed by Finance: KK borrower (borrower project) + KM lender (lender project); Sebagian kembali; void reverses', async () => {
     const a = await act(w.users.pm, loan, 'repayments', { amount: 1_000_000 })
-    const rid = (a.body.repayments as Array<{ id: number; status: string }>).find((x) => x.status === 'pending_approval')!.id
-    for (const u of [w.users.owner, principal]) expect((await act(u, loan, `repayments/${rid}/approve`)).status).toBe(200)
+    const rid = (a.body.repayments as Array<{ id: number; status: string }>).find((x) => x.status === 'approved')!.id
     expect((await act(w.users.pm, loan, `repayments/${rid}/execute`)).status).toBe(403)
     const x = await act(w.users.finance, loan, `repayments/${rid}/execute`, { executeDate: today, note: 'BCA' })
     expect(x.status, JSON.stringify(x.body)).toBe(200)
@@ -206,20 +216,20 @@ describe('2. repayment requests (#12)', () => {
     expect(v.body).toMatchObject({ status: 'approved', repaidTotal: 0, outstanding: 4_000_000 })
   })
 
-  it('DB: a cash-backed loan is never repaid by a direct posted row; a decision by the submitter is refused', async () => {
+  it('DB: a cash-backed loan is never repaid by a direct posted row; an order by a non-filer and a decision by the submitter are refused', async () => {
     const company = await companyId()
     const ins = await sqlError('app', "INSERT INTO project_loan_repayments (loan_id, repay_date, amount, status, recorded_by_id, company_id) VALUES ($1, $2, 1000, 'posted', $3, $4)", [loan, today, w.users.finance.id, company])
     expect(ins?.message).toContain('starts as a request')
-    const a = await act(w.users.pm, loan, 'repayments', { amount: 100_000 })
-    const rid = (a.body.repayments as Array<{ id: number; status: string }>).find((x) => x.status === 'pending_approval')!.id
+    const raw = await sqlError('app', "INSERT INTO project_loan_repayments (loan_id, repay_date, planned_date, amount, status, approval_level, submitted_at, decided_at, decided_by_id, recorded_by_id, company_id) VALUES ($1, $2, $2, 1000, 'approved', 0, now(), now(), $3, $3, $4)", [loan, today, w.users.otherPm.id, company])
+    expect(raw?.message).toContain('filed by the borrower PM, Finance or Admin')
+    const rid = await legacyRepayment(loan, w.users.pm.id, 100_000, today)
     const dec = await sqlError('app', "INSERT INTO approvals (doc_type, loan_repayment_id, cycle, position, level, actor_id, decision, company_id) VALUES ('project_loan_repayment', $1, 1, 'approval', 1, $2, 'approved', $3)", [rid, w.users.pm.id, company])
     expect(dec?.message).toContain('repayment submitter cannot hold a decision position')
     expect((await act(w.users.pm, loan, `repayments/${rid}/cancel`, { reason: 'uji selesai' })).status).toBe(200)
   })
 
-  it('no active Owner → a repayment request is refused (409 NO_OWNER)', async () => {
+  it('ADR 0034: a PT without an active Owner files a repayment too', async () => {
     const r = await onlyActive('pk-principal', [], () => act(w.users.pm, loan, 'repayments', { amount: 100_000 }))
-    expect(r.status, JSON.stringify(r.body)).toBe(409)
-    expect(JSON.stringify(r.body)).toContain('belum punya Owner aktif')
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
   })
 })

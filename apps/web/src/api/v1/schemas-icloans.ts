@@ -6,7 +6,7 @@ import { IC_LOAN_ACTIONS, IC_LOAN_STATUSES, IC_MOVEMENT_KINDS, MAX_IC_LOAN_AMOUN
 
 /**
  * /api/v1 contract for ADR 0029 "Pinjaman antar-PT" (`PJA/{LENDER}/{YY}{MM}/{seq}`) and the fund availability of a PT
- * — web + APK (Owner: lender list + instruction; Finance of the lender: disbursement queue + execution). Amounts are
+ * — web + APK (Owner / Finance: lender list + instruction; Finance of the lender: disbursement queue + execution). Amounts are
  * integer Rupiah; dates are PT business dates `YYYY-MM-DD`. Pure module (bundled by scripts/gen-openapi.mjs).
  */
 const id = z.number().int().positive()
@@ -30,8 +30,8 @@ const destination = z.object({ bankName: z.string().nullable(), accountNoMasked:
 
 export const IcLoanCreate = z
   .object({
-    borrowerCompanyId: id.meta({ description: 'PT peminjam (the short PT) — the caller must be Owner (pk-principal) there.' }),
-    lenderCompanyId: id.meta({ description: 'PT pemberi — another active PT where the caller is Owner (GET /intercompany-loans/lenders).' }),
+    borrowerCompanyId: id.meta({ description: 'PT peminjam (the short PT) — the caller must be Owner (pk-principal) or Finance (pk-finance, ADR 0034) there.' }),
+    lenderCompanyId: id.meta({ description: 'PT pemberi — another active PT where the caller is Owner or Finance (GET /intercompany-loans/lenders).' }),
     amount: amount.meta({ description: 'Nilai (Rp > 0, ≤ the lender\'s "Dana tersedia" — else 409 LOAN_LENDER_INSUFFICIENT). Default in the form: the gap of the linked request(s).' }),
     dueDate: date.nullable().optional().meta({ description: 'Jatuh tempo (required in the form, ≥ today; omitted = today + 30 days, owner 2026-10-14).' }),
     reason: reason.meta({ description: 'Alasan (3–1000).' }),
@@ -81,7 +81,7 @@ export const IcLoanListQuery = z
 
 export const IcLenderQuery = z
   .object({
-    borrower: z.coerce.number().int().positive().meta({ description: 'PT peminjam (the caller must be Owner there).' }),
+    borrower: z.coerce.number().int().positive().meta({ description: 'PT peminjam (the caller must be Owner or Finance there).' }),
     amount: z.coerce.number().int().positive().max(MAX_IC_LOAN_AMOUNT).optional().meta({ description: 'Needed amount — `sufficient` compares with it (omitted: available > 0).' }),
   })
   .meta({ id: 'IntercompanyLenderQuery' })
@@ -123,7 +123,7 @@ export const IcLoanList = z
         payable: rupiah,
         overdue: rupiah,
         queueCount: z.number().int().meta({ description: 'Instructed loans waiting for disbursement by the caller\'s (lender) Finance PTs.' }),
-        canInstruct: z.boolean().meta({ description: 'Owner (stored pk-principal) in more than one PT.' }),
+        canInstruct: z.boolean().meta({ description: 'Owner or Finance (stored roles, ADR 0034) in more than one PT.' }),
       })
       .optional()
       .meta({ description: 'Only with `summary=1`: the web list tiles (Σ over the caller\'s report scope, not the filters).' }),
@@ -135,7 +135,7 @@ export const IcLoanQueue = z
     count: z.number().int().meta({ description: 'Badge: instructed loans waiting for disbursement by the caller\'s (lender) Finance PTs.' }),
     items: z.array(
       IcLoanSummary.extend({
-        canDisburse: z.boolean().meta({ description: 'false for the instruction\'s creator (G1).' }),
+        canDisburse: z.boolean().meta({ description: 'ADR 0034: always true — the instruction\'s creator may execute it as Finance of the lender (false for him before). Kept for released clients.' }),
         g1Note: z.string().nullable(),
         destination: destination.meta({ description: 'The borrower\'s designated receiving account (masked); null = none designated (the disbursement answers 409 INTERCOMPANY_NO_ACCOUNT).' }),
       }),
@@ -150,7 +150,7 @@ export const IcLoanDetail = IcLoanSummary.extend({
   cancelReason: z.string().nullable(),
   cancelledAt: z.string().nullable(),
   cancelledBy: userRef.nullable(),
-  ownRequest: z.boolean().meta({ description: 'G1 note: the loan is for the Owner\'s own request (the disbursement by Finance is the independent second person).' }),
+  ownRequest: z.boolean().meta({ description: 'Note: the loan is for the instructing user\'s own request.' }),
   ownRequestNote: z.string().nullable(),
   droppedRequestNote: z.string().nullable().meta({ description: 'A linked request was cancelled / rejected while the loan waits ("batalkan perintah bila tidak diperlukan").' }),
   lenderHasReceivingAccount: z.boolean().meta({ description: 'Repayments need the lender\'s designated receiving account.' }),
@@ -193,8 +193,8 @@ export const IcLoanDetail = IcLoanSummary.extend({
       createdAt: z.string().nullable(),
     }),
   ),
-  allowedActions: z.array(z.enum(IC_LOAN_ACTIONS)).meta({ description: 'cancel: Owner (instructed); disburse: Finance of the lender, not the creator (G1); void_disbursement: Finance of the lender (no repayment); repay / void_repayment: Finance of the borrower.' }),
-  disburseBlockedByG1: z.boolean(),
+  allowedActions: z.array(z.enum(IC_LOAN_ACTIONS)).meta({ description: 'cancel: Owner or Finance of both PTs (instructed); disburse: Finance of the lender (the creator too, ADR 0034); void_disbursement: Finance of the lender (no repayment); repay / void_repayment: Finance of the borrower.' }),
+  disburseBlockedByG1: z.boolean().meta({ description: 'Always false since ADR 0034 (kept for released clients).' }),
 }).meta({ id: 'IntercompanyLoanDetail' })
 
 const fundOf = z.object({ company: companyRef.nullable(), balance: rupiah, commitments: rupiah, available: rupiah })

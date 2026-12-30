@@ -56,8 +56,9 @@ void main() {
     test('a short project account names it and the way out (no "dana PT")', () {
       expect(
         fundBlockedText(5000, pbName: 'Kas A'),
-        'Dana bebas akun kas Kas A tidak cukup — kurang Rp 5.000. Tolak, atau Owner menginstruksikan pinjaman antar '
-        'proyek ke akun ini lalu menyetujui setelah Finance mentransfernya.',
+        'Dana bebas akun kas Kas A tidak cukup — kurang Rp 5.000. Tolak, atau Owner, Finance atau '
+        'Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui setelah '
+        'Finance mentransfernya.',
       );
       expect(
         fundBlockedText(5000),

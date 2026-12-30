@@ -99,14 +99,14 @@ export function RequestActionsClient({ id, decision, flowLinks, pdfs, canDuplica
               <span id={`pk-fund-blocked-${id}`} className="pk-er-actions__turn" role="note" data-pk-fund-blocked-reason>
                 {decision.blocked}
               </span>
-              {/* DRMS 26/10 #1: the project's cash account is short → the final decider instructs an inter-project loan */}
-              {instructProjectLoan ? <ProjectLoanInstruct requestId={id} docNo={docNo} /> : null}
             </>
           ) : decision.step ? (
             <ActionButton url={`/api/v1/expense-requests/${id}/${decision.step}`} label={decision.label} variant="primary" confirm={decision.confirm} testId={decision.step} />
           ) : null}
         </>
       ) : null}
+      {/* DRMS 26/10 #1: the project's cash account is short → the final decider, Finance or Admin (ADR 0034) instructs a loan */}
+      {instructProjectLoan && mode === 'read' ? <ProjectLoanInstruct requestId={id} docNo={docNo} /> : null}
       {flowLinks.map((l) => (
         <a key={l.testId} className={BTN} href={l.href} data-pk-link={l.testId}>
           {l.label}

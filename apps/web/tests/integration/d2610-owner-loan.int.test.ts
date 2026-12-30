@@ -12,14 +12,15 @@ import { api, makeFlowUser, makeWorld, sysCreate, type FlowUser } from './flow-w
  * A fresh fictional PT Q (fund check ON), the Owner (pk-principal) = the only (final) level, accounts A Rp 10 jt, B Rp 100 jt,
  * C Rp 2 jt; projects Q-A (A, borrower), Q-A2 (A too), Q-B (B), Q-C (C), Q-N (no account):
  *  1. a 30 jt request of Q-A: the PT has 112 jt but A only 10 jt free → blocked, 409, `instruct_project_loan`, inbox row;
- *  2. lender candidates (Owner only may instruct; Finance reads; Staff 403): B eligible, C below the shortfall, A2 the
+ *  2. lender candidates (Owner, ADR 0034: Finance / Admin may instruct; a Direktur who is no final decider reads; Staff 403): B eligible, C below the shortfall, A2 the
  *     same account, N no account;
- *  3. refusals (Finance 403 audited, C 409 FUND_INSUFFICIENT, amount < shortfall / > dana bebas 400), then the instruction:
+ *  3. refusals (that Direktur 403 audited, C 409 FUND_INSUFFICIENT, amount < shortfall / > dana bebas 400), then the instruction:
  *     an approved PJ loan linked to the request (no decision rows), Finance notified, transfer order in Antrian Transfer,
  *     the request still blocked ("menunggu transfer Finance"), a second instruction 409; DB: the link is immutable, a
  *     raw instructed loan by a non-decider is refused;
  *  4. Finance executes (KK B / KM A) → the Owner is notified (request_ready) and approves normally;
  *  5. the lender's dana bebas is re-checked at the execution (409 when it dropped); the Owner cancels and may instruct again.
+ *  6. ADR 0034: Finance instructs a loan, transfers it himself, the Owner still approves the REQUEST.
  * Q is deactivated in afterAll.
  */
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }))
@@ -33,6 +34,7 @@ let Q = 0
 let staff: FlowUser
 let owner: FlowUser
 let finance: FlowUser
+let direktur: FlowUser // not the final decider of any request here
 let staffEmp = 0
 let accStaff = 0
 let accA = 0
@@ -68,6 +70,7 @@ beforeAll(async () => {
   staff = await makeFlowUser(['pk-staff'], 'pol-staff', staffEmp, { company: Q })
   owner = await makeFlowUser(['pk-principal'], 'pol-owner', null, { company: Q })
   finance = await makeFlowUser(['pk-finance'], 'pol-finance', null, { company: Q })
+  direktur = await makeFlowUser(['pk-owner'], 'pol-direktur', null, { company: Q })
   accStaff = await sysCreate('employee-bank-accounts', { employee: staffEmp, bank, accountNo: `84${Date.now() % 1e9}`, accountHolder: 'POL Staf', isDefault: true, verificationStatus: 'verified' })
   const pm = await fixturePm(Q)
   const project = async (code: string, cashAccount: number | null) => {
@@ -138,7 +141,7 @@ describe('d2610: the project cash account only; the Owner instructs an inter-pro
     expect(await notified('expense.fund_shortfall_account', 'expense_request', r1)).toEqual([owner.id])
   })
 
-  it('2. lender candidates: Owner may instruct, Finance reads only, Staff 403', async () => {
+  it('2. lender candidates: Owner and Finance may instruct, another Direktur reads only, Staff 403', async () => {
     const b = await ok(lenders(owner, r1))
     expect(b).toMatchObject({ requestId: r1, needed: 30 * JT, shortfall: 20 * JT, minAmount: 20 * JT, canInstruct: true, cannotReason: null, pendingLoan: null, borrowerAccount: { id: accA, available: 10 * JT } })
     expect(b.candidates.map((c: Cand) => c.project.id)).not.toContain(p.A)
@@ -146,15 +149,16 @@ describe('d2610: the project cash account only; the Owner instructs an inter-pro
     expect(cand(b, p.C)).toMatchObject({ eligible: false, reason: 'insufficient', available: 2 * JT })
     expect(cand(b, p.A2)).toMatchObject({ eligible: false, reason: 'same_account' })
     expect(cand(b, p.N)).toMatchObject({ eligible: false, reason: 'no_account', account: null, available: null })
-    const f = await ok(lenders(finance, r1))
+    expect(await ok(lenders(finance, r1))).toMatchObject({ canInstruct: true, cannotReason: null })
+    const f = await ok(lenders(direktur, r1))
     expect(f).toMatchObject({ canInstruct: false })
     expect(f.cannotReason).toContain('Hanya pemegang keputusan akhir')
     expect((await lenders(staff, r1)).status).toBe(403)
   })
 
   it('3. refusals, then the instruction: approved PJ loan linked to the request, transfer order, request still blocked', async () => {
-    const byFinance = await instruct(finance, r1, { lenderProjectId: p.B, amount: 20 * JT, reason: 'uji Finance' })
-    expect(byFinance.status).toBe(403)
+    const byDirektur = await instruct(direktur, r1, { lenderProjectId: p.B, amount: 20 * JT, reason: 'uji Direktur' })
+    expect(byDirektur.status).toBe(403)
     expect((await auditRows('expense_request', r1)).some((r) => r.action === 'access_denied' && r.field === 'instruct_project_loan')).toBe(true)
     const poor = await instruct(owner, r1, { lenderProjectId: p.C, amount: 20 * JT, reason: 'dari C' })
     expect(poor.status).toBe(409)
@@ -167,7 +171,7 @@ describe('d2610: the project cash account only; the Owner instructs an inter-pro
     const d = await ok(instruct(owner, r1, { lenderProjectId: p.B, amount: 25 * JT, reason: 'Termin klien Q-A belum cair' }), 201)
     expect(d.fundCheck).toMatchObject({ blocked: true, projectLoanPending: true })
     expect(d.fundCheck.projectLoans).toHaveLength(1)
-    expect(d.fundCheck.projectLoans[0]).toMatchObject({ amount: 25 * JT, awaitingTransfer: true, statusLabel: 'Disetujui – menunggu transfer Finance', lenderProject: { id: p.B }, lenderAccount: { id: accB } })
+    expect(d.fundCheck.projectLoans[0]).toMatchObject({ amount: 25 * JT, awaitingTransfer: true, statusLabel: 'Menunggu transfer Finance', lenderProject: { id: p.B }, lenderAccount: { id: accB } })
     expect(d.fundCheck.blockedText).toContain('menunggu transfer Finance')
     expect(d.allowedActions).not.toContain('instruct_project_loan')
     loan1 = d.fundCheck.projectLoans[0].id
@@ -246,5 +250,15 @@ describe('d2610: the project cash account only; the Owner instructs an inter-pro
     expect((await ok(api('POST', `${L}/${loan}/cancel`, owner, { reason: 'instruksi ulang' }, key()))).status).toBe('cancelled')
     const info = await ok(lenders(owner, r3))
     expect(info).toMatchObject({ canInstruct: true, pendingLoan: null, shortfall: 3 * JT })
+
+    // 6. ADR 0034: Finance instructs and transfers himself; the request still waits for the Owner's approval
+    const f = await ok(instruct(finance, r3, { lenderProjectId: p.B, amount: 3 * JT, reason: 'Tutup kekurangan Q-C' }), 201)
+    const byFin = f.fundCheck.projectLoans.find((x: { awaitingTransfer: boolean }) => x.awaitingTransfer).id as number
+    expect(await ok(api('GET', `${L}/${byFin}`, finance))).toMatchObject({ submitterRole: 'finance', originLabel: 'Instruksi Finance', expenseRequest: { id: r3 }, allowedActions: ['cancel', 'disburse'] })
+    expect((await api('POST', `${E}/${r3}/approve`, finance, {}, key())).status).toBe(403)
+    await ok(api('POST', `${L}/${byFin}/execute`, finance, {}, key()))
+    expect(await notified('project_loan.request_ready', 'expense_request', r3)).toEqual([owner.id])
+    expect((await ok(api('GET', `${E}/${r3}`, owner))).status).toBe('pending_approval')
+    expect((await ok(api('POST', `${E}/${r3}/approve`, owner, {}, key()))).status).toBe('approved')
   })
 })

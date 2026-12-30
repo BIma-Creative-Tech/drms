@@ -3,7 +3,7 @@ export const openapiDocument = {
   "openapi": "3.1.0",
   "info": {
     "title": "RR Teams API v1",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "description": "Versioned contract for the Android APK and admin custom views (architecture §6). Errors: RFC 9457."
   },
   "servers": [
@@ -140,11 +140,11 @@ export const openapiDocument = {
               },
               "instructIntercompanyLoan": {
                 "type": "boolean",
-                "description": "ADR 0029: Owner (pk-principal AS STORED) — may instruct a \"Pinjaman antar-PT\" (POST /intercompany-loans; the lender list GET /intercompany-loans/lenders) and sees `instruct_loan` on a short request. The server re-checks the Owner role in BOTH PTs."
+                "description": "ADR 0029 / 0034: Owner (pk-principal AS STORED), or Finance holding the role in more than one PT — may instruct a \"Pinjaman antar-PT\" (POST /intercompany-loans; the lender list GET /intercompany-loans/lenders) and sees `instruct_loan` on a short request. The server re-checks the role in BOTH PTs."
               },
               "disburseIntercompanyLoan": {
                 "type": "boolean",
-                "description": "ADR 0029: Finance (stored) — the \"Pencairan pinjaman antar-PT\" queue (GET /intercompany-loans/queue) and the disbursement of loans whose LENDER is this PT (never one the caller instructed, G1)."
+                "description": "ADR 0029: Finance (stored) — the \"Pencairan pinjaman antar-PT\" queue (GET /intercompany-loans/queue) and the disbursement of loans whose LENDER is this PT."
               },
               "attendanceOnBehalf": {
                 "type": "boolean",
@@ -550,11 +550,11 @@ export const openapiDocument = {
           },
           "instructIntercompanyLoan": {
             "type": "boolean",
-            "description": "ADR 0029: Owner (pk-principal AS STORED) — may instruct a \"Pinjaman antar-PT\" (POST /intercompany-loans; the lender list GET /intercompany-loans/lenders) and sees `instruct_loan` on a short request. The server re-checks the Owner role in BOTH PTs."
+            "description": "ADR 0029 / 0034: Owner (pk-principal AS STORED), or Finance holding the role in more than one PT — may instruct a \"Pinjaman antar-PT\" (POST /intercompany-loans; the lender list GET /intercompany-loans/lenders) and sees `instruct_loan` on a short request. The server re-checks the role in BOTH PTs."
           },
           "disburseIntercompanyLoan": {
             "type": "boolean",
-            "description": "ADR 0029: Finance (stored) — the \"Pencairan pinjaman antar-PT\" queue (GET /intercompany-loans/queue) and the disbursement of loans whose LENDER is this PT (never one the caller instructed, G1)."
+            "description": "ADR 0029: Finance (stored) — the \"Pencairan pinjaman antar-PT\" queue (GET /intercompany-loans/queue) and the disbursement of loans whose LENDER is this PT."
           },
           "attendanceOnBehalf": {
             "type": "boolean",
@@ -2728,7 +2728,7 @@ export const openapiDocument = {
                     },
                     "statusLabel": {
                       "type": "string",
-                      "description": "Indonesian label (GET /project-loans), e.g. \"Disetujui – menunggu transfer Finance\"."
+                      "description": "Indonesian label (GET /project-loans), e.g. \"Menunggu transfer Finance\"."
                     },
                     "amount": {
                       "type": "integer",
@@ -2833,7 +2833,7 @@ export const openapiDocument = {
               "projectLoans",
               "projectLoanPending"
             ],
-            "description": "ADR 0029 §2 \"Ketersediaan dana PT\": for Finance / Direktur / Owner of the request's PT while the request waits for a decision (any step; read-only before the final one) or is the Owner's own Draft; null otherwise. `blocked` = the next decision (or the Owner's submit) is refused with 409 FUND_INSUFFICIENT — show \"Setujui\" disabled with `blockedText`, keep \"Tolak\"; `instruct_loan` in allowedActions opens the loan instruction (amount default = gap)."
+            "description": "ADR 0029 §2 \"Ketersediaan dana PT\": for Finance / Admin (ADR 0034) / Direktur / Owner of the request's PT while the request waits for a decision (any step; read-only before the final one) or is the Owner's own Draft; null otherwise. `blocked` = the next decision (or the Owner's submit) is refused with 409 FUND_INSUFFICIENT — show \"Setujui\" disabled with `blockedText`, keep \"Tolak\"; `instruct_loan` in allowedActions opens the loan instruction (amount default = gap); `instruct_project_loan` = the final decider, Finance or Admin while the project's cash account is short."
           },
           "direkturSignature": {
             "type": [
@@ -20050,7 +20050,12 @@ export const openapiDocument = {
                 "type": "object",
                 "properties": {
                   "pending": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "Loans submitted before ADR 0034 that still wait for a decision."
+                  },
+                  "awaitingTransfer": {
+                    "type": "integer",
+                    "description": "ADR 0034: loans waiting for Finance's transfer."
                   },
                   "amount": {
                     "type": "integer"
@@ -20070,6 +20075,7 @@ export const openapiDocument = {
                 },
                 "required": [
                   "pending",
+                  "awaitingTransfer",
                   "amount",
                   "repaid",
                   "outstanding",
@@ -20083,7 +20089,7 @@ export const openapiDocument = {
               },
               "canCreate": {
                 "type": "boolean",
-                "description": "The caller is PM of a borrower project or Finance of a PT (\"Ajukan pinjaman\")."
+                "description": "The caller is PM of a borrower project, Finance or Admin of a PT (\"Ajukan pinjaman\")."
               }
             },
             "required": [
@@ -20143,7 +20149,7 @@ export const openapiDocument = {
           },
           "statusLabel": {
             "type": "string",
-            "description": "2026-10-24: \"Menunggu persetujuan Direktur\" / \"Menunggu persetujuan Owner\" per level; \"Disetujui – menunggu transfer Finance\" while the transfer order waits."
+            "description": "2026-10-24: \"Menunggu persetujuan Direktur\" / \"Menunggu persetujuan Owner\" per level (rows submitted before ADR 0034); \"Menunggu transfer Finance\" while the transfer order waits."
           },
           "approvalLevel": {
             "anyOf": [
@@ -20163,7 +20169,7 @@ export const openapiDocument = {
                 "type": "null"
               }
             ],
-            "description": "2026-10-24 (#10): level a pending loan waits at — 1 Direktur, 2 Owner; null otherwise."
+            "description": "2026-10-24 (#10): level a pending loan waits at — 1 Direktur, 2 Owner; null otherwise (ADR 0034: always null for a loan submitted since 2026-12-30)."
           },
           "overdue": {
             "type": "boolean",
@@ -20194,11 +20200,11 @@ export const openapiDocument = {
               "manual",
               "transfer"
             ],
-            "description": "ADR 0031: manual = PM / Finance → Direktur → Owner; transfer = automatic (Finance paid a project request from another account)."
+            "description": "ADR 0031: manual = filed by PM / Finance / Admin (ADR 0034: no approval); transfer = automatic (Finance paid a project request from another account)."
           },
           "originLabel": {
             "type": "string",
-            "description": "\"Diajukan PM\" / \"Diajukan Finance\" / \"Otomatis dari transfer\" / \"Instruksi Owner\"."
+            "description": "\"Diajukan PM\" / \"Diajukan Finance\" / \"Diajukan Admin\" / \"Otomatis dari transfer\" / \"Instruksi Owner\" / \"Instruksi Finance\" / \"Instruksi Admin\" (instructed = linked to `expenseRequest`)."
           },
           "submitterRole": {
             "type": [
@@ -20209,9 +20215,10 @@ export const openapiDocument = {
               "pm",
               "finance",
               "owner",
+              "admin",
               null
             ],
-            "description": "2026-10-24 (#10): the creator filed as borrower PM or as Finance (null for an automatic loan; legacy loans = pm). 2026-10-26: owner = instructed by the final decider of `expenseRequest` (born approved, no Direktur / Owner level)."
+            "description": "2026-10-24 (#10): the creator filed as borrower PM or as Finance (null for an automatic loan; legacy loans = pm). 2026-10-26: owner = instructed by the final decider of `expenseRequest` (born approved, no Direktur / Owner level). 2026-12-30 (ADR 0034): admin = filed by an Admin of the PT; finance / admin with `expenseRequest` = instructed by them."
           },
           "lenderProject": {
             "type": [
@@ -20395,7 +20402,7 @@ export const openapiDocument = {
           },
           "awaitingDisbursement": {
             "type": "boolean",
-            "description": "Approved, cash-backed, transfer order not executed yet (\"Disetujui – menunggu transfer Finance\")."
+            "description": "Approved, cash-backed, transfer order not executed yet (\"Menunggu transfer Finance\")."
           },
           "transferQueueHref": {
             "type": [
@@ -20448,7 +20455,7 @@ export const openapiDocument = {
               "id",
               "docNo"
             ],
-            "description": "2026-10-26: the expense request an Owner-instructed loan covers (it is approved after this loan's transfer)."
+            "description": "2026-10-26: the expense request an instructed loan covers (it is approved after this loan's transfer)."
           },
           "amount": {
             "type": "integer"
@@ -20922,7 +20929,7 @@ export const openapiDocument = {
                 "companyId"
               ]
             },
-            "description": "Projects whose PM is the caller (pk-pm) and — 2026-10-24 — every open project of a PT where the caller is Finance."
+            "description": "Projects whose PM is the caller (pk-pm) and — 2026-10-24 — every open project of a PT where the caller is Finance (ADR 0034: or Admin)."
           },
           "lenders": {
             "type": "array",
@@ -21251,7 +21258,7 @@ export const openapiDocument = {
           },
           "statusLabel": {
             "type": "string",
-            "description": "2026-10-24: \"Menunggu persetujuan Direktur\" / \"Menunggu persetujuan Owner\" per level; \"Disetujui – menunggu transfer Finance\" while the transfer order waits."
+            "description": "2026-10-24: \"Menunggu persetujuan Direktur\" / \"Menunggu persetujuan Owner\" per level (rows submitted before ADR 0034); \"Menunggu transfer Finance\" while the transfer order waits."
           },
           "approvalLevel": {
             "anyOf": [
@@ -21271,7 +21278,7 @@ export const openapiDocument = {
                 "type": "null"
               }
             ],
-            "description": "2026-10-24 (#10): level a pending loan waits at — 1 Direktur, 2 Owner; null otherwise."
+            "description": "2026-10-24 (#10): level a pending loan waits at — 1 Direktur, 2 Owner; null otherwise (ADR 0034: always null for a loan submitted since 2026-12-30)."
           },
           "overdue": {
             "type": "boolean",
@@ -21302,11 +21309,11 @@ export const openapiDocument = {
               "manual",
               "transfer"
             ],
-            "description": "ADR 0031: manual = PM / Finance → Direktur → Owner; transfer = automatic (Finance paid a project request from another account)."
+            "description": "ADR 0031: manual = filed by PM / Finance / Admin (ADR 0034: no approval); transfer = automatic (Finance paid a project request from another account)."
           },
           "originLabel": {
             "type": "string",
-            "description": "\"Diajukan PM\" / \"Diajukan Finance\" / \"Otomatis dari transfer\" / \"Instruksi Owner\"."
+            "description": "\"Diajukan PM\" / \"Diajukan Finance\" / \"Diajukan Admin\" / \"Otomatis dari transfer\" / \"Instruksi Owner\" / \"Instruksi Finance\" / \"Instruksi Admin\" (instructed = linked to `expenseRequest`)."
           },
           "submitterRole": {
             "type": [
@@ -21317,9 +21324,10 @@ export const openapiDocument = {
               "pm",
               "finance",
               "owner",
+              "admin",
               null
             ],
-            "description": "2026-10-24 (#10): the creator filed as borrower PM or as Finance (null for an automatic loan; legacy loans = pm). 2026-10-26: owner = instructed by the final decider of `expenseRequest` (born approved, no Direktur / Owner level)."
+            "description": "2026-10-24 (#10): the creator filed as borrower PM or as Finance (null for an automatic loan; legacy loans = pm). 2026-10-26: owner = instructed by the final decider of `expenseRequest` (born approved, no Direktur / Owner level). 2026-12-30 (ADR 0034): admin = filed by an Admin of the PT; finance / admin with `expenseRequest` = instructed by them."
           },
           "lenderProject": {
             "type": [
@@ -21503,7 +21511,7 @@ export const openapiDocument = {
           },
           "awaitingDisbursement": {
             "type": "boolean",
-            "description": "Approved, cash-backed, transfer order not executed yet (\"Disetujui – menunggu transfer Finance\")."
+            "description": "Approved, cash-backed, transfer order not executed yet (\"Menunggu transfer Finance\")."
           },
           "transferQueueHref": {
             "type": [
@@ -21556,7 +21564,7 @@ export const openapiDocument = {
               "id",
               "docNo"
             ],
-            "description": "2026-10-26: the expense request an Owner-instructed loan covers (it is approved after this loan's transfer)."
+            "description": "2026-10-26: the expense request an instructed loan covers (it is approved after this loan's transfer)."
           },
           "amount": {
             "type": "integer"
@@ -21693,7 +21701,7 @@ export const openapiDocument = {
                 "repay"
               ]
             },
-            "description": "edit/submit: creator (borrower PM / Finance, Draft); cancel: creator (Draft/Menunggu) or Direktur (Disetujui, no repayment, not transferred, not automatic); approve/reject: the pool of the CURRENT level (1 Direktur, 2 Owner; G1); disburse: Finance — execute the transfer order (web: in Antrian Transfer); repay: borrower PM / Finance — cash-backed: a repayment REQUEST after the transfer while `repayableAmount` > 0."
+            "description": "edit/submit: creator (borrower PM / Finance / Admin, Draft); cancel (reason; ADR 0034): creator in Draft; creator, Finance, Admin, Direktur or Owner while not transferred; Finance only once transferred (KK / KM reversed, no repayment, the borrower account still holds the money); never an automatic loan; approve/reject: rows submitted before ADR 0034 — the pool of the CURRENT level (1 Direktur, 2 Owner; G1); disburse: Finance — execute the transfer order (web: in Antrian Transfer); repay: borrower PM / Finance / Admin — cash-backed: a transfer order after the loan's transfer while `repayableAmount` > 0."
           },
           "disbursement": {
             "type": [
@@ -21725,7 +21733,7 @@ export const openapiDocument = {
           },
           "repaymentNeedsApproval": {
             "type": "boolean",
-            "description": "2026-10-24 (#12): cash-backed — a repayment is a request (Direktur → Owner → transfer order); else recorded at once."
+            "description": "2026-10-24 (#12): cash-backed — a repayment is FILED (planned date) and then transferred by Finance (Antrian Transfer); else recorded at once. ADR 0034: no approval in between; the name is kept for released APKs."
           },
           "repayableAmount": {
             "type": "integer",
@@ -21957,7 +21965,7 @@ export const openapiDocument = {
                       "void"
                     ]
                   },
-                  "description": "approve/reject: the pool of the current level (G1: never the submitter); cancel: submitter (pending) or Finance / submitter (approved); execute: Finance (approved, in Antrian Transfer); void: posted (Direktur / Finance; Finance only when cash moved)."
+                  "description": "approve/reject: rows submitted before ADR 0034 (the pool of the current level); cancel (reason): submitter, Finance, Admin, Direktur or Owner while not transferred; execute: Finance (approved, in Antrian Transfer); void: posted (Direktur / Finance; Finance only when cash moved)."
                 },
                 "transferQueueHref": {
                   "type": [
@@ -22238,7 +22246,7 @@ export const openapiDocument = {
           "borrowerProjectId": {
             "type": "integer",
             "exclusiveMinimum": 0,
-            "description": "Project peminjam — the caller must be its PM (projects.pm, pk-pm) or Finance (pk-finance) of its PT (2026-10-24)."
+            "description": "Project peminjam — the caller must be its PM (projects.pm, pk-pm), Finance (pk-finance) or Admin (pk-admin, ADR 0034) of its PT."
           },
           "lenderProjectId": {
             "type": "integer",
@@ -22639,7 +22647,7 @@ export const openapiDocument = {
               },
               "canInstruct": {
                 "type": "boolean",
-                "description": "Owner (stored pk-principal) in more than one PT."
+                "description": "Owner or Finance (stored roles, ADR 0034) in more than one PT."
               }
             },
             "required": [
@@ -22972,7 +22980,7 @@ export const openapiDocument = {
                 },
                 "canDisburse": {
                   "type": "boolean",
-                  "description": "false for the instruction's creator (G1)."
+                  "description": "ADR 0034: always true — the instruction's creator may execute it as Finance of the lender (false for him before). Kept for released clients."
                 },
                 "g1Note": {
                   "type": [
@@ -23404,7 +23412,7 @@ export const openapiDocument = {
           },
           "ownRequest": {
             "type": "boolean",
-            "description": "G1 note: the loan is for the Owner's own request (the disbursement by Finance is the independent second person)."
+            "description": "Note: the loan is for the instructing user's own request."
           },
           "ownRequestNote": {
             "type": [
@@ -23762,10 +23770,11 @@ export const openapiDocument = {
                 "void_repayment"
               ]
             },
-            "description": "cancel: Owner (instructed); disburse: Finance of the lender, not the creator (G1); void_disbursement: Finance of the lender (no repayment); repay / void_repayment: Finance of the borrower."
+            "description": "cancel: Owner or Finance of both PTs (instructed); disburse: Finance of the lender (the creator too, ADR 0034); void_disbursement: Finance of the lender (no repayment); repay / void_repayment: Finance of the borrower."
           },
           "disburseBlockedByG1": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Always false since ADR 0034 (kept for released clients)."
           }
         },
         "required": [
@@ -23811,12 +23820,12 @@ export const openapiDocument = {
           "borrowerCompanyId": {
             "type": "integer",
             "exclusiveMinimum": 0,
-            "description": "PT peminjam (the short PT) — the caller must be Owner (pk-principal) there."
+            "description": "PT peminjam (the short PT) — the caller must be Owner (pk-principal) or Finance (pk-finance, ADR 0034) there."
           },
           "lenderCompanyId": {
             "type": "integer",
             "exclusiveMinimum": 0,
-            "description": "PT pemberi — another active PT where the caller is Owner (GET /intercompany-loans/lenders)."
+            "description": "PT pemberi — another active PT where the caller is Owner or Finance (GET /intercompany-loans/lenders)."
           },
           "amount": {
             "type": "integer",
@@ -28718,7 +28727,7 @@ export const openapiDocument = {
     },
     "/expense-requests/{id}/project-loan-lenders": {
       "get": {
-        "summary": "DRMS 26/10 #1 \"Instruksi pinjam antar proyek\" (ADR 0031 amendment 2026-10-26): the request's project cash account (dana bebas, shortfall = minAmount), the lender candidates (open projects of the same PT with their own account's dana bebas; no account / inactive / the borrower's account / below minAmount → eligible false + reason), the instructed loan waiting for Finance, `canInstruct` (the final decider while short, fund check on). Kas roles of the request's PT (Finance / Direktur / Owner) else 403; a request without a mapped project → 409",
+        "summary": "DRMS 26/10 #1 \"Instruksi pinjam antar proyek\" (ADR 0031 amendment 2026-10-26): the request's project cash account (dana bebas, shortfall = minAmount), the lender candidates (open projects of the same PT with their own account's dana bebas; no account / inactive / the borrower's account / below minAmount → eligible false + reason), the instructed loan waiting for Finance, `canInstruct` (the final decider or — ADR 0034 — Finance / Admin of the PT, while the request waits at its final decision and is short, fund check on). Finance / Admin / Direktur / Owner of the request's PT else 403; a request without a mapped project → 409",
         "security": [
           {
             "bearer": []
@@ -28828,7 +28837,7 @@ export const openapiDocument = {
     },
     "/expense-requests/{id}/project-loan": {
       "post": {
-        "summary": "DRMS 26/10 #1: the final decider of a request whose project cash account is short instructs an inter-project loan (lender project + its account → the request's project + account), born APPROVED (submitterRole owner, no Direktur / Owner level, audited approve/ownerInstruction), a transfer order in Antrian Transfer (Finance notified). Shortfall ≤ amount ≤ the lender account's dana bebas, both re-checked under the PT fund lock (409 FUND_INSUFFICIENT / 400). Not the final decider → 403 (audited access_denied); a loan already waits / not short / not at the final step → 409. The request stays waiting; it is approved normally after Finance executed the transfer (the instructor is notified, event project_loan.request_ready). 201 + the request detail",
+        "summary": "DRMS 26/10 #1: the final decider (ADR 0034: or Finance / Admin of the PT) of a request whose project cash account is short instructs an inter-project loan (lender project + its account → the request's project + account), born APPROVED (submitterRole owner / finance / admin, no Direktur / Owner level, audited approve/ownerInstruction), a transfer order in Antrian Transfer (Finance notified). Shortfall ≤ amount ≤ the lender account's dana bebas, both re-checked under the PT fund lock (409 FUND_INSUFFICIENT / 400). None of them → 403 (audited access_denied); a loan already waits / not short / not at the final step → 409. The request stays waiting; it is approved normally after Finance executed the transfer (the final decider is notified, event project_loan.request_ready). 201 + the request detail",
         "security": [
           {
             "bearer": []
@@ -52603,7 +52612,7 @@ export const openapiDocument = {
         }
       },
       "post": {
-        "summary": "Create a Draft (PM of the borrower project or Finance of its PT; others 403 + access_denied audit). Same PT only (400 COMPANY_MISMATCH); submit:true submits at once",
+        "summary": "Create a Draft (PM of the borrower project, Finance or Admin of its PT; others 403 + access_denied audit). Same PT only (400 COMPANY_MISMATCH); submit:true submits at once",
         "security": [
           {
             "bearer": []
@@ -52826,7 +52835,7 @@ export const openapiDocument = {
     },
     "/project-loans/options": {
       "get": {
-        "summary": "Create form options: borrower projects of the caller (PM; Finance: every open project of its PTs) and lender projects of the same PT",
+        "summary": "Create form options: borrower projects of the caller (PM; Finance / Admin: every open project of their PTs) and lender projects of the same PT",
         "security": [
           {
             "bearer": []
@@ -52897,7 +52906,7 @@ export const openapiDocument = {
     },
     "/project-loans/transfer-orders": {
       "get": {
-        "summary": "2026-10-24 (#11/#12) \"Antrian Transfer\": approved cash-backed loans not transferred yet + approved repayment requests, in the selected PTs where the caller is Finance / Direktur (only Finance executes); ?company= narrows",
+        "summary": "2026-10-24 (#11/#12) \"Antrian Transfer\": cash-backed loans and repayments filed and not transferred yet (ADR 0034: without approval), in the selected PTs where the caller is Finance / Direktur (only Finance executes); ?company= narrows",
         "security": [
           {
             "bearer": []
@@ -53067,7 +53076,7 @@ export const openapiDocument = {
         }
       },
       "patch": {
-        "summary": "Edit a Draft (creator: borrower PM / Finance)",
+        "summary": "Edit a Draft (creator: borrower PM / Finance / Admin)",
         "security": [
           {
             "bearer": []
@@ -53217,7 +53226,7 @@ export const openapiDocument = {
     },
     "/project-loans/{id}/submit": {
       "post": {
-        "summary": "Submit a Draft: number PJ/{COMPANY}/{YY}{MM}/#### issued, both pools resolved (G1) → Menunggu persetujuan Direktur (level 1); 409 NO_DIREKTUR / NO_OWNER (no active Owner other than the creator) / SAME_PERSON",
+        "summary": "Submit a Draft: number PJ/{COMPANY}/{YY}{MM}/#### issued → ADR 0034: approved at once (no Direktur / Owner step), money between two cash accounts = a transfer order in Antrian Transfer (Finance notified; Direktur / Owner / PMs informed). 409 FUND_INSUFFICIENT when the lender account's dana bebas does not cover it (PT with the fund check on)",
         "security": [
           {
             "bearer": []
@@ -53358,7 +53367,7 @@ export const openapiDocument = {
     },
     "/project-loans/{id}/cancel": {
       "post": {
-        "summary": "Cancel (reason required): creator in Draft / Menunggu; a Direktur after approval while no repayment is posted",
+        "summary": "Cancel (reason required; ADR 0034: also how Finance refuses an order): creator in Draft; creator, Finance, Admin, Direktur or Owner while not transferred; Finance once transferred, without repayment — the KK / KM are reversed, 409 FUND_INSUFFICIENT when the borrower account no longer holds the money",
         "security": [
           {
             "bearer": []
@@ -53508,7 +53517,7 @@ export const openapiDocument = {
     },
     "/project-loans/{id}/approve": {
       "post": {
-        "summary": "\"Setujui\" at the current level: Direktur (level 1) → waits for the Owner; Owner (level 2) → Disetujui (a cash-backed loan becomes a transfer order). 403 wrong level / G1; 409 NO_OWNER at level 1 without an Owner left",
+        "summary": "Rows submitted before ADR 0034 only. \"Setujui\" at the current level: Direktur (level 1) → waits for the Owner; Owner (level 2) → Disetujui (a cash-backed loan becomes a transfer order). 403 wrong level / G1; 409 NO_OWNER at level 1 without an Owner left",
         "security": [
           {
             "bearer": []
@@ -53658,7 +53667,7 @@ export const openapiDocument = {
     },
     "/project-loans/{id}/reject": {
       "post": {
-        "summary": "\"Tolak\" at the current level (Direktur or Owner, reason required)",
+        "summary": "Rows submitted before ADR 0034 only. \"Tolak\" at the current level (Direktur or Owner, reason required)",
         "security": [
           {
             "bearer": []
@@ -53958,7 +53967,7 @@ export const openapiDocument = {
     },
     "/project-loans/{id}/execute": {
       "post": {
-        "summary": "2026-10-24 (#11) Finance executes the loan's transfer order: KK lender account (lender project) + KM borrower account (borrower project), one transaction, once; the submitter (Finance) may execute it (audited)",
+        "summary": "2026-10-24 (#11) Finance executes the loan's transfer order: KK lender account (lender project) + KM borrower account (borrower project), one transaction, once; the submitter (Finance) may execute it (audited). The lender's dana bebas is re-checked (409 FUND_INSUFFICIENT)",
         "security": [
           {
             "bearer": []
@@ -54108,7 +54117,7 @@ export const openapiDocument = {
     },
     "/project-loans/{id}/repayments": {
       "post": {
-        "summary": "Repayment (borrower PM or Finance). Claim: recorded at once (no approval, ≤ outstanding) → Sebagian kembali / Lunas. Cash-backed (2026-10-24 #12): a REQUEST (≤ repayableAmount, planned date) → Direktur → Owner → transfer order",
+        "summary": "Repayment (borrower PM, Finance or Admin). Claim: recorded at once (no approval, ≤ outstanding) → Sebagian kembali / Lunas. Cash-backed (2026-10-24 #12): filed (≤ repayableAmount, planned date) → a transfer order at once (ADR 0034: no approval)",
         "security": [
           {
             "bearer": []
@@ -55351,7 +55360,7 @@ export const openapiDocument = {
         }
       },
       "post": {
-        "summary": "Owner instruction \"Perintahkan pinjaman antar-PT\" (pk-principal STORED in both PTs, else 403 + access_denied): number PJA/{LENDER}/{YY}{MM}/#### → status instructed (the amount is reserved in the lender's commitments). Borrower without designated receiving account → 400 code INTERCOMPANY_NO_ACCOUNT; amount > the lender's \"Dana tersedia\" → 409 code LOAN_LENDER_INSUFFICIENT (lenderCompanyId, available, needed, gap); due date default + 30 days, ≥ today; linked requests of the borrower PT only. Notified: Finance of the lender (icloan.instructed) + Finance / Direktur of both PTs",
+        "summary": "Instruction \"Perintahkan pinjaman antar-PT\" (Owner or — ADR 0034 — Finance, STORED role in both PTs, else 403 + access_denied): number PJA/{LENDER}/{YY}{MM}/#### → status instructed (the amount is reserved in the lender's commitments). Borrower without designated receiving account → 400 code INTERCOMPANY_NO_ACCOUNT; amount > the lender's \"Dana tersedia\" → 409 code LOAN_LENDER_INSUFFICIENT (lenderCompanyId, available, needed, gap); due date default + 30 days, ≥ today; linked requests of the borrower PT only. Notified: Finance of the lender (icloan.instructed) + Finance / Direktur of both PTs",
         "security": [
           {
             "bearer": []
@@ -55492,7 +55501,7 @@ export const openapiDocument = {
     },
     "/intercompany-loans/queue": {
       "get": {
-        "summary": "\"Pencairan pinjaman antar-PT\": instructed loans whose LENDER is a PT where the caller is Finance (?company= narrows); count = badge. canDisburse false for the instruction's creator (G1)",
+        "summary": "\"Pencairan pinjaman antar-PT\": instructed loans whose LENDER is a PT where the caller is Finance (?company= narrows); count = badge. ADR 0034: the instruction's creator may execute it too (canDisburse always true)",
         "security": [
           {
             "bearer": []
@@ -55594,7 +55603,7 @@ export const openapiDocument = {
     },
     "/intercompany-loans/lenders": {
       "get": {
-        "summary": "Instruction form (Owner of the borrower PT, else 403): the borrower's availability + requests waiting at their final decision (gap per request, gapAll), and every other active PT where the caller is Owner with its \"Dana tersedia\" and `sufficient` (available ≥ amount); short PTs are shown disabled",
+        "summary": "Instruction form (Owner or — ADR 0034 — Finance of the borrower PT, else 403): the borrower's availability + requests waiting at their final decision (gap per request, gapAll), and every other active PT where the caller is Owner or Finance with its \"Dana tersedia\" and `sufficient` (available ≥ amount); short PTs are shown disabled",
         "security": [
           {
             "bearer": []
@@ -55608,10 +55617,10 @@ export const openapiDocument = {
             "schema": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "description": "PT peminjam (the caller must be Owner there)."
+              "description": "PT peminjam (the caller must be Owner or Finance there)."
             },
             "required": true,
-            "description": "PT peminjam (the caller must be Owner there).",
+            "description": "PT peminjam (the caller must be Owner or Finance there).",
             "name": "borrower",
             "in": "query"
           },
@@ -55808,7 +55817,7 @@ export const openapiDocument = {
     },
     "/intercompany-loans/{id}/cancel": {
       "post": {
-        "summary": "Owner: cancel the instruction (reason) while waiting for the disbursement; the reservation is released (icloan.cancelled)",
+        "summary": "Owner or Finance of both PTs: cancel the instruction (reason) while waiting for the disbursement; the reservation is released (icloan.cancelled)",
         "security": [
           {
             "bearer": []
@@ -55958,7 +55967,7 @@ export const openapiDocument = {
     },
     "/intercompany-loans/{id}/disburse": {
       "post": {
-        "summary": "Finance of the LENDER executes the disbursement (never the instruction's creator: 403, G1; DB-checked). Re-check of the lender: \"Dana tersedia\" + this loan's reservation ≥ amount, else 409 code LOAN_LENDER_INSUFFICIENT (the instruction stays, the Owner gets icloan.lender_insufficient). Source account of the lender: active, opening date, lock date (409 \"Periode … sudah ditutup\"), overdraft → 409 CASH_OVERDRAFT_CONFIRM_REQUIRED unless confirmOverdraft. Borrower: designated account (409 INTERCOMPANY_NO_ACCOUNT), its period of the date closed → 409 INTERCOMPANY_PERIOD_CLOSED. Writes KK (source intercompany) in the lender + automatic KM \"Antar PT\" in the borrower, paired in intercompany_links; status disbursed; icloan.disbursed to the Owner and the borrower's Finance + Direktur (the Owner then approves the short requests again — no automatic approval)",
+        "summary": "Finance of the LENDER executes the disbursement (ADR 0034: the instruction's creator may, audited). Re-check of the lender: \"Dana tersedia\" + this loan's reservation ≥ amount, else 409 code LOAN_LENDER_INSUFFICIENT (the instruction stays, its creator and the Owner get icloan.lender_insufficient). Source account of the lender: active, opening date, lock date (409 \"Periode … sudah ditutup\"), overdraft → 409 CASH_OVERDRAFT_CONFIRM_REQUIRED unless confirmOverdraft. Borrower: designated account (409 INTERCOMPANY_NO_ACCOUNT), its period of the date closed → 409 INTERCOMPANY_PERIOD_CLOSED. Writes KK (source intercompany) in the lender + automatic KM \"Antar PT\" in the borrower, paired in intercompany_links; status disbursed; icloan.disbursed to the Owner and the borrower's Finance + Direktur (the Owner then approves the short requests again — no automatic approval)",
         "security": [
           {
             "bearer": []

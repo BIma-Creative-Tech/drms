@@ -13,6 +13,7 @@ const ctx = (over: Partial<LoanActorContext> = {}): LoanActorContext => ({
   isBorrowerPm: false,
   isDirektur: false,
   isFinance: false,
+  isAdmin: false,
   mayDecide: false,
   hasRepayment: false,
   ...over,
@@ -40,19 +41,19 @@ describe('automatic loan due date', () => {
 
 describe('loanAllowedActions with cash (ADR 0031)', () => {
   it('approved cash-backed loan: Finance executes the transfer order once; nobody repays before it (2026-10-24: then PM / Finance request)', () => {
-    expect(loanAllowedActions(ctx({ isFinance: true, cashBacked: true, disbursed: false }))).toEqual(['disburse'])
+    expect(loanAllowedActions(ctx({ isFinance: true, cashBacked: true, disbursed: false }))).toEqual(['cancel', 'disburse'])
     expect(loanAllowedActions(ctx({ isBorrowerPm: true, cashBacked: true, disbursed: false }))).toEqual([])
-    expect(loanAllowedActions(ctx({ isFinance: true, cashBacked: true, disbursed: true }))).toEqual(['repay'])
+    expect(loanAllowedActions(ctx({ isFinance: true, cashBacked: true, disbursed: true }))).toEqual(['cancel', 'repay'])
     expect(loanAllowedActions(ctx({ isBorrowerPm: true, cashBacked: true, disbursed: true }))).toEqual(['repay'])
     expect(loanAllowedActions(ctx({ isBorrowerPm: true, cashBacked: true, disbursed: true, repayableAmount: 0 }))).toEqual([])
   })
 
   it('a claim (no cash) keeps ADR 0022: borrower PM or Finance repay, no disbursement', () => {
     expect(loanAllowedActions(ctx({ isBorrowerPm: true }))).toEqual(['repay'])
-    expect(loanAllowedActions(ctx({ isFinance: true }))).toEqual(['repay'])
+    expect(loanAllowedActions(ctx({ isFinance: true }))).toEqual(['cancel', 'repay'])
   })
 
-  it('cancel: not once disbursed, never for an automatic loan (its transfer void does it)', () => {
+  it('cancel: once disbursed only Finance (ADR 0034), never for an automatic loan (its transfer void does it)', () => {
     expect(loanAllowedActions(ctx({ isDirektur: true, cashBacked: true, disbursed: false }))).toContain('cancel')
     expect(loanAllowedActions(ctx({ isDirektur: true, cashBacked: true, disbursed: true }))).not.toContain('cancel')
     expect(loanAllowedActions(ctx({ isDirektur: true, origin: 'transfer', cashBacked: true, disbursed: true }))).not.toContain('cancel')

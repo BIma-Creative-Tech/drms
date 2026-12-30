@@ -14,6 +14,7 @@ import { buildPdfData } from '@/pdf/data'
 
 import { addMembership, companyId, getTestPayload, sqlAs } from './helpers'
 import { ADR0013_FALLBACK_RULE, api, asUser, draftBody, makeFlowUser, makeWorld, png, sysCreate, upload, type FlowUser, type World } from './flow-world'
+import { legacySubmit } from './loan-legacy'
 
 /**
  * ADR 0026 (owner decision 2026-10-13) through the real API + DB: the Owner (`pk-principal`) one approval level above
@@ -262,11 +263,12 @@ describe('3. LPJ shortfall re-approval uses the same rule and roles (PM → Dire
   })
 })
 
-describe('4. Addendum RAB stays Direktur-only; loans: Direktur then Owner (2026-10-24)', () => {
+describe('4. Addendum RAB stays Direktur-only; loans submitted before ADR 0034: Direktur then Owner (2026-10-24)', () => {
   it('the Owner cannot decide the Direktur level of an inter-project loan; after the Direktur he decides the Owner level', async () => {
     const L = '/api/v1/project-loans'
-    const c = await api('POST', L, w.users.pm, { borrowerProjectId: w.project, lenderProjectId: w.otherProject, kind: 'barang', amount: 1_500_000, reason: 'Termin klien belum cair', dueDate: addDays(today(), 30), submit: true }, key())
+    const c = await api('POST', L, w.users.pm, { borrowerProjectId: w.project, lenderProjectId: w.otherProject, kind: 'barang', amount: 1_500_000, reason: 'Termin klien belum cair', dueDate: addDays(today(), 30) }, key())
     expect(c.status, JSON.stringify(c.body)).toBe(201)
+    await legacySubmit(c.body.id)
     expect((await api('POST', `${L}/${c.body.id}/approve`, principal, {}, key())).status).toBe(403)
     expect((await api('GET', `${L}/inbox`, principal)).body.items?.find((x: { id: number }) => x.id === c.body.id)).toBeUndefined()
     const d = await api('POST', `${L}/${c.body.id}/approve`, w.users.owner, {}, key())

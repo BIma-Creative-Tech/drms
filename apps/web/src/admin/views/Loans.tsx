@@ -199,7 +199,7 @@ export async function LoanList(props: AdminViewServerProps) {
   return (
     <Frame props={props} name="pinjaman">
       <style>{STYLE}</style>
-      <PageHead props={props} title="Pinjaman antar project" note="Diajukan PM project peminjam atau Finance · disetujui Direktur lalu Owner · dana ditransfer Finance lewat Antrian Transfer (kas keluar/masuk) · otomatis bila transfer dibayar dari akun lain">
+      <PageHead props={props} title="Pinjaman antar project" note="Diajukan PM project peminjam, Finance atau Admin · tanpa persetujuan · dana ditransfer Finance lewat Antrian Transfer (kas keluar/masuk) · otomatis bila transfer dibayar dari akun lain">
         <div className="pk-kact">
           {d.canCreate ? (
             <Link className="pk-kbtn primary" href="/admin/pinjaman/baru" data-pk-link="pinjaman-baru">
@@ -218,8 +218,8 @@ export async function LoanList(props: AdminViewServerProps) {
       </PageHead>
       <Bento label="Ringkasan pinjaman">
         <KpiRow cols={3}>
-          <KpiTile id="loan-pending" icon="clock" label="Menunggu persetujuan" value={String(d.totals.pending)} kpi="loan-pending" href={`/admin/pinjaman?status=pending_approval`} more="Lihat" i={0}>
-            <p className="pk-kpi-x">{d.inbox === 0 ? 'Tidak ada yang menunggu Anda ✓' : `${d.inbox} menunggu keputusan Anda`}</p>
+          <KpiTile id="loan-pending" icon="clock" label="Menunggu transfer" value={String(d.totals.awaitingTransfer)} kpi="loan-pending" href={hasRoleAny(req, 'pk-finance', 'pk-owner') ? '/admin/antrian-transfer#pinjaman-antar-project' : '/admin/pinjaman?status=approved'} more="Lihat" i={0}>
+            <p className="pk-kpi-x">{d.totals.pending > 0 ? <Link href="/admin/pinjaman?status=pending_approval">{d.totals.pending} pengajuan lama masih menunggu persetujuan</Link> : d.totals.awaitingTransfer === 0 ? 'Tidak ada yang menunggu ✓' : 'Antrian Transfer Finance'}</p>
           </KpiTile>
           <KpiTile id="loan-outstanding" icon="wallet" label="Sisa pinjaman" value={rp(d.totals.outstanding)} title={rp(d.totals.outstanding)} kpi="loan-outstanding" i={1}>
             <p className="pk-kpi-x">
@@ -262,11 +262,11 @@ function LoanFlowHelp() {
   return (
     <Card id="loan-help" title="Alur" span={4}>
       <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.7 }}>
-        <li>PM project peminjam atau Finance PT mengajukan nilai, jatuh tempo dan alasan.</li>
-        <li>Direktur menyetujui (level 1), lalu Owner (level 2); penolakan dengan alasan di level mana pun. Pengaju tidak memutuskan pengajuannya sendiri. PM project pemberi diberi tahu.</li>
-        <li>Dana: setelah disetujui Owner, pinjaman masuk Antrian Transfer Finance. Finance mengeksekusi transfer — kas keluar dari pusat biaya pemberi (project pemberi), kas masuk ke pusat biaya peminjam (project peminjam); juga bila kedua project memakai pusat biaya yang sama.</li>
-        <li>Pengembalian dana diajukan PM peminjam atau Finance, disetujui Direktur lalu Owner, lalu ditransfer Finance (arah kas dibalik).</li>
-        <li>Barang/material: tanpa transaksi kas (klaim tercatat, sisa dipantau); pengembalian dicatat PM peminjam atau Finance.</li>
+        <li>PM project peminjam, Finance atau Admin PT mengajukan nilai, jatuh tempo dan alasan. Tanpa persetujuan Direktur / Owner; Direktur, Owner dan PM project pemberi diberi tahu.</li>
+        <li>Dana bebas akun kas pemberi harus cukup — dicek saat diajukan dan saat ditransfer.</li>
+        <li>Dana: pinjaman langsung masuk Antrian Transfer Finance. Finance mengeksekusi transfer (boleh pengajuannya sendiri), atau membatalkan dengan alasan — kas keluar dari pusat biaya pemberi (project pemberi), kas masuk ke pusat biaya peminjam (project peminjam); juga bila kedua project memakai pusat biaya yang sama.</li>
+        <li>Pengembalian dana diajukan PM peminjam, Finance atau Admin, lalu langsung ditransfer Finance (arah kas dibalik).</li>
+        <li>Barang/material: tanpa transaksi kas (klaim tercatat, sisa dipantau); pengembalian dicatat PM peminjam, Finance atau Admin.</li>
         <li>Transfer pengajuan yang dibayar dari akun selain pusat biaya project tercatat otomatis sebagai pinjaman (pemberi = akun pembayar). Lewat jatuh tempo = Terlambat.</li>
       </ol>
     </Card>
@@ -275,7 +275,7 @@ function LoanFlowHelp() {
 
 export async function LoanNew(props: AdminViewServerProps) {
   const req = props.initPageResult.req
-  const d = hasRoleAny(req, 'pk-pm', 'pk-finance') ? await withReqTransaction(req, async () => ({ options: await loanProjectOptions(req), today: await today(req) })) : null
+  const d = hasRoleAny(req, 'pk-pm', 'pk-finance', 'pk-admin') ? await withReqTransaction(req, async () => ({ options: await loanProjectOptions(req), today: await today(req) })) : null
   const back = (
     <Link className="pk-kbtn" href="/admin/pinjaman">
       ← Pinjaman antar project
@@ -286,7 +286,7 @@ export async function LoanNew(props: AdminViewServerProps) {
       <Frame props={props} name="pinjaman-baru">
         <PageHead props={props} title="Ajukan pinjaman antar project">{back}</PageHead>
         <Alert tone="bad" attr="denied">
-          <p>Pinjaman antar project diajukan oleh PM project peminjam atau Finance PT. Anda belum menjadi PM project yang aktif dan bukan Finance.</p>
+          <p>Pinjaman antar project diajukan oleh PM project peminjam, Finance atau Admin PT. Anda belum menjadi PM project yang aktif dan bukan Finance / Admin.</p>
         </Alert>
       </Frame>
     )
@@ -295,7 +295,7 @@ export async function LoanNew(props: AdminViewServerProps) {
   const initial = sp.project && /^\d{1,10}$/.test(sp.project) ? Number(sp.project) : undefined
   return (
     <Frame props={props} name="pinjaman-baru">
-      <PageHead props={props} title="Ajukan pinjaman antar project" note="Nomor PJ diberikan saat diajukan. Direktur lalu Owner menyetujui; PM project pemberi diberi tahu.">
+      <PageHead props={props} title="Ajukan pinjaman antar project" note="Nomor PJ diberikan saat diajukan. Tanpa persetujuan; langsung diteruskan ke Finance. PM project pemberi diberi tahu.">
         {back}
       </PageHead>
       <Bento>
@@ -356,19 +356,21 @@ export async function LoanDetail(props: AdminViewServerProps) {
   const pending = l.status === 'pending_approval'
   const active = l.status === 'approved' || l.status === 'partially_repaid' || l.status === 'repaid'
   // ADR 0031: an automatic loan has one step (the transfer); a cash-backed manual loan adds Finance's disbursement
-  // DRMS 26/10 #1: an Owner-instructed loan has no Direktur / Owner level — the instruction, then Finance's transfer
-  const instructed = l.submitterRole === 'owner'
+  // DRMS 26/10 #1: an instructed loan has no Direktur / Owner level — the instruction, then Finance's transfer
+  const instructed = l.submitterRole === 'owner' || l.expenseRequest !== null
+  // ADR 0034: no approval any more — the levels are shown only for a loan submitted before (decided or still waiting)
+  const levels = l.decisions.length > 0 || pending
   const steps =
     l.origin === 'transfer'
       ? [{ key: 'transfer', label: `Otomatis dari transfer ${l.transfer?.docNo ?? ''}`.trim(), when: l.submittedAt, who: l.createdBy.name, tone: (l.status === 'cancelled' ? 'none' : 'ok') as PillTone, state: l.status === 'cancelled' ? 'Dibatalkan' : 'Dicatat & dicairkan' }]
       : instructed
         ? [
-            { key: 'instruct', label: `Instruksi Owner (pengajuan ${l.expenseRequest?.docNo ?? '—'})`, when: l.submittedAt, who: l.createdBy.name, tone: 'ok' as PillTone, state: 'Disetujui langsung' },
+            { key: 'instruct', label: `${l.originLabel} (pengajuan ${l.expenseRequest?.docNo ?? '—'})`, when: l.submittedAt, who: l.createdBy.name, tone: 'ok' as PillTone, state: 'Tanpa persetujuan' },
             { key: 'cair', label: 'Transfer Finance', when: l.disbursedAt, who: l.disbursedBy?.name ?? null, tone: (l.disbursedAt ? 'ok' : l.awaitingDisbursement ? 'wait' : 'none') as PillTone, state: l.disbursedAt ? 'Ditransfer' : l.awaitingDisbursement ? 'Menunggu (Antrian Transfer)' : l.status === 'cancelled' ? 'Dibatalkan' : 'Belum' },
           ]
         : [
-          { key: 'submit', label: l.submitterRole === 'finance' ? 'Diajukan Finance' : 'Diajukan PM peminjam', when: l.submittedAt, who: l.createdBy.name, tone: (l.submittedAt ? 'ok' : 'none') as PillTone, state: l.submittedAt ? 'Selesai' : 'Belum' },
-          ...([1, 2] as const).map((level) => {
+          { key: 'submit', label: l.submitterRole === 'pm' || !l.submitterRole ? 'Diajukan PM peminjam' : l.originLabel, when: l.submittedAt, who: l.createdBy.name, tone: (l.submittedAt ? 'ok' : 'none') as PillTone, state: l.submittedAt ? 'Selesai' : 'Belum' },
+          ...(levels ? ([1, 2] as const) : []).map((level) => {
             const key = level === 1 ? 'direktur' : 'owner'
             const label = level === 1 ? 'Persetujuan Direktur' : 'Persetujuan Owner'
             const dec = decisionAt(level)
@@ -379,7 +381,7 @@ export async function LoanDetail(props: AdminViewServerProps) {
             return { key, label, when: null, who: null, tone: (waiting ? 'wait' : 'none') as PillTone, state: waiting ? 'Menunggu' : legacy ? (active ? 'Tidak diperlukan (sebelum 24/10)' : '—') : l.status === 'cancelled' ? 'Dibatalkan' : 'Belum' }
           }),
           ...(l.cashBacked
-            ? [{ key: 'cair', label: 'Transfer Finance', when: l.disbursedAt, who: l.disbursedBy?.name ?? null, tone: (l.disbursedAt ? 'ok' : l.awaitingDisbursement ? 'wait' : 'none') as PillTone, state: l.disbursedAt ? 'Ditransfer' : l.awaitingDisbursement ? 'Menunggu (Antrian Transfer)' : 'Belum' }]
+            ? [{ key: 'cair', label: 'Transfer Finance', when: l.disbursedAt, who: l.disbursedBy?.name ?? null, tone: (l.disbursedAt ? 'ok' : l.awaitingDisbursement ? 'wait' : 'none') as PillTone, state: l.disbursedAt ? 'Ditransfer' : l.awaitingDisbursement ? 'Menunggu (Antrian Transfer)' : l.status === 'cancelled' ? 'Dibatalkan' : 'Belum' }]
             : []),
         ]
   const amountText = `${projectText(l.borrowerProject)} meminjam ${rp(l.amount)} dari ${lenderText(l)}.`
@@ -497,7 +499,7 @@ export async function LoanDetail(props: AdminViewServerProps) {
       {sp.diajukan ? (
         <Alert tone="ok" attr="submitted">
           <p>
-            <strong>{l.docNo}</strong> diajukan · menunggu persetujuan Direktur, lalu Owner.
+            <strong>{l.docNo}</strong> diajukan · {l.awaitingDisbursement ? 'diteruskan ke Finance untuk ditransfer (Antrian Transfer).' : 'tercatat, tanpa transaksi kas.'}
           </p>
         </Alert>
       ) : sp.tersimpan ? (
@@ -524,7 +526,7 @@ export async function LoanDetail(props: AdminViewServerProps) {
       {l.awaitingDisbursement ? (
         <Alert tone="info" attr="awaiting-disbursement">
           <p>
-            Disetujui — menunggu Finance mentransfer dana dari <b>{l.lenderCashAccount?.name ?? '—'}</b> ke <b>{l.borrowerCashAccount?.name ?? '—'}</b> lewat{' '}
+            Menunggu Finance mentransfer dana dari <b>{l.lenderCashAccount?.name ?? '—'}</b> ke <b>{l.borrowerCashAccount?.name ?? '—'}</b> lewat{' '}
             {l.transferQueueHref ? <a href={l.transferQueueHref}>Antrian Transfer</a> : 'Antrian Transfer'}.
           </p>
         </Alert>
@@ -532,7 +534,7 @@ export async function LoanDetail(props: AdminViewServerProps) {
       {acts.has('submit') || acts.has('cancel') || acts.has('repay') || acts.has('disburse') ? (
         <div className="pk-actions" data-pk-actions={[...acts].join(',')} style={{ gap: 8 }}>
           {acts.has('submit') ? (
-            <ConfirmAction url={`/api/v1/project-loans/${l.id}/submit`} label="Ajukan ke Direktur" size="md" title="Ajukan pinjaman?" description={<>Nomor PJ diberikan dan Direktur diberi tahu (lalu Owner). Isi pinjaman tidak dapat diubah lagi.</>} confirmLabel="Ajukan" testId="loan-submit" />
+            <ConfirmAction url={`/api/v1/project-loans/${l.id}/submit`} label="Ajukan pinjaman" size="md" title="Ajukan pinjaman?" description={<>Nomor PJ diberikan, tanpa persetujuan; pinjaman dana langsung masuk Antrian Transfer Finance. Isi pinjaman tidak dapat diubah lagi.</>} confirmLabel="Ajukan" testId="loan-submit" />
           ) : null}
           {acts.has('disburse') && l.transferQueueHref ? (
             // 2026-10-24 (#11): the transfer order is executed in "Antrian Transfer" (no "Cairkan" on the loan page)
@@ -548,7 +550,7 @@ export async function LoanDetail(props: AdminViewServerProps) {
               size="md"
               variant="secondary"
               title={`Batalkan ${title}?`}
-              description={<>{l.status === 'approved' ? 'Pinjaman yang sudah disetujui dibatalkan (belum ada pengembalian).' : 'Pinjaman dibatalkan (tidak dihapus).'} Alasan wajib.</>}
+              description={<>{l.disbursedAt ? 'Dana sudah ditransfer: kas keluar dan kas masuknya dibalik otomatis (jurnal balik), dan pinjaman dibatalkan. Transfer bank yang sebenarnya harus dikembalikan sendiri.' : 'Pinjaman dibatalkan (tidak dihapus) dan keluar dari Antrian Transfer.'} Alasan wajib.</>}
               confirmLabel="Batalkan pinjaman"
               testId="loan-cancel"
             />
@@ -565,7 +567,7 @@ export async function LoanDetail(props: AdminViewServerProps) {
           </KpiTile>
           <KpiTile id="l-repaid" icon="check" label="Sudah kembali" value={active ? rp(l.repaidTotal) : '—'} title={rp(l.repaidTotal)} kpi="loan-repaid" i={1}>
             {active ? <Meter value={l.repaidTotal} max={Math.max(1, l.amount)} tone={l.status === 'repaid' ? 'ok' : l.overdue ? 'over' : 'warn'} /> : null}
-            <p className="pk-kpi-x">{active ? `${l.repayments.filter((r) => r.status === 'posted').length} pengembalian${l.repayableAmount < l.outstanding ? ` · ${rp(l.outstanding - l.repayableAmount)} sedang diajukan` : ''}` : 'Dicatat setelah disetujui'}</p>
+            <p className="pk-kpi-x">{active ? `${l.repayments.filter((r) => r.status === 'posted').length} pengembalian${l.repayableAmount < l.outstanding ? ` · ${rp(l.outstanding - l.repayableAmount)} sedang diajukan` : ''}` : 'Dicatat setelah diajukan'}</p>
           </KpiTile>
           <KpiTile id="l-outstanding" icon="target" label="Sisa pinjaman" value={active ? rp(l.outstanding) : '—'} title={rp(l.outstanding)} kpi="loan-outstanding" i={2}>
             <p className="pk-kpi-x">{active ? `dari ${rp(l.amount)}` : pending ? 'Diajukan, belum disetujui' : 'Tidak ada'}</p>
@@ -615,8 +617,8 @@ export async function LoanDetail(props: AdminViewServerProps) {
                     ? 'Dibatalkan (jurnal balik)'
                     : 'Menunggu transfer Finance (Antrian Transfer)'
                 : l.status === 'draft' || l.status === 'pending_approval'
-                  ? 'Ditentukan saat disetujui Owner (dana → transfer Finance lewat Antrian Transfer)'
-                  : 'Tanpa transaksi kas (barang/material, atau disetujui sebelum 24/10 dengan pusat biaya sama)'}
+                  ? 'Ditentukan saat diajukan (dana → transfer Finance lewat Antrian Transfer)'
+                  : 'Tanpa transaksi kas (barang/material, project tanpa pusat biaya, atau disetujui sebelum 24/10 dengan pusat biaya sama)'}
             </dd>
             <dt>Alasan</dt>
             <dd className="pk-pre" data-pk-field="reason">
@@ -625,7 +627,7 @@ export async function LoanDetail(props: AdminViewServerProps) {
           </dl>
           <Notes l={l} />
         </Card>
-        <Card id="loan-flow" title="Alur persetujuan" sub={l.origin === 'transfer' ? 'Finance membayar dari akun lain · tercatat otomatis' : 'PM peminjam / Finance mengajukan · Direktur lalu Owner memutuskan · Finance mentransfer dana lewat Antrian Transfer'} span={5} i={5}>
+        <Card id="loan-flow" title={levels ? 'Alur persetujuan' : 'Alur pinjaman'} sub={l.origin === 'transfer' ? 'Finance membayar dari akun lain · tercatat otomatis' : levels ? 'Diajukan sebelum perubahan 30/12: Direktur lalu Owner memutuskan · Finance mentransfer dana' : 'PM peminjam / Finance / Admin mengajukan · tanpa persetujuan · Finance mentransfer dana lewat Antrian Transfer'} span={5} i={5}>
           <ol className="pk-tl" data-pk-flow>
             {steps.map((s) => (
               <li key={s.key} data-pk-step={s.key} data-pk-done={s.when ? 'yes' : 'no'}>
@@ -641,7 +643,7 @@ export async function LoanDetail(props: AdminViewServerProps) {
             ))}
           </ol>
         </Card>
-        <Card id="loan-repayments" title="Pengembalian" sub={active ? `Sisa ${rp(l.outstanding)} · ${l.cashBacked ? 'diajukan PM peminjam / Finance → Direktur → Owner → transfer Finance (kas keluar dari pusat biaya peminjam, kas masuk ke pemberi)' : 'dicatat PM peminjam atau Finance tanpa persetujuan'}` : 'Dicatat setelah pinjaman disetujui'} i={6}>
+        <Card id="loan-repayments" title="Pengembalian" sub={active ? `Sisa ${rp(l.outstanding)} · ${l.cashBacked ? 'diajukan PM peminjam / Finance / Admin → transfer Finance, tanpa persetujuan (kas keluar dari pusat biaya peminjam, kas masuk ke pemberi)' : 'dicatat PM peminjam, Finance atau Admin tanpa persetujuan'}` : 'Dicatat setelah pinjaman diajukan'} i={6}>
           <DataTable
             id="loan-repayments"
             caption="Pengembalian pinjaman"
@@ -695,8 +697,8 @@ export async function ProjectLoansTab(props: DocumentViewServerProps) {
           const role = loanRole(lq)
           const page = await listLoans(req, { projectId: id, role, status, overdue: lq.filters.terlambat === 'ya', q: lq.q, page: lq.page, limit: lq.per })
           const fig = (await projectLoanFigures(req, await loanScope(req), { projectId: id }))[0] ?? null
-          // 2026-10-24 (#10): the project's PM or Finance of its PT files a loan
-          return { page, fig, canCreate: (relId(p.pm) === userId(req) && hasRoleAny(req, 'pk-pm')) || hasRole(req, 'pk-finance', relId(p.company)) }
+          // 2026-10-24 (#10), ADR 0034: the project's PM, Finance or Admin of its PT files a loan
+          return { page, fig, canCreate: (relId(p.pm) === userId(req) && hasRoleAny(req, 'pk-pm')) || hasRole(req, ['pk-finance', 'pk-admin'], relId(p.company)) }
         }).catch(() => null)
       : null
   const pt = await ptView(req)
@@ -796,7 +798,7 @@ export async function LoanInboxSection({ req }: { req: PayloadRequest }) {
                 ),
               },
               { key: 'lvl', label: 'Langkah', sec: true, cell: (r) => <StatusPill tone="wait" label={`Persetujuan ${levelText(r.approvalLevel)}`} /> },
-              { key: 'by', label: 'Diajukan', sec: true, cell: (r) => `${r.createdBy.name ?? '—'}${r.submitterRole === 'finance' ? ' (Finance)' : ''}` },
+              { key: 'by', label: 'Diajukan', sec: true, cell: (r) => `${r.createdBy.name ?? '—'}${r.submitterRole === 'finance' ? ' (Finance)' : r.submitterRole === 'admin' ? ' (Admin)' : ''}` },
               { key: 'due', label: 'Jatuh tempo', sec: true, cell: (r) => dateId(r.dueDate) },
               { key: 'amt', label: 'Nilai', num: true, cell: (r) => <b>{rp(r.amount)}</b> },
               {
@@ -894,7 +896,7 @@ export async function LoanInboxSection({ req }: { req: PayloadRequest }) {
  * "Transfer pinjaman antar project" next to the request queue: approved cash-backed loans not transferred yet and
  * approved repayment requests (PTs where the caller is Finance / Direktur). Finance of the PT executes each order with
  * `LoanExecuteForm` (date, optional proof; fixed accounts). The Finance user who submitted an order may execute it
- * (no self-guard on loans, audited) — a note says so.
+ * (no self-guard on loans, audited) — a note says so. ADR 0034: or cancels it with a reason ("Batalkan").
  */
 export async function LoanTransferOrderSection({ req, companyIds }: { req: PayloadRequest; companyIds?: readonly number[] }) {
   if (companiesWithRole(req, ['pk-finance', 'pk-owner']).length === 0) return null
@@ -904,7 +906,7 @@ export async function LoanTransferOrderSection({ req, companyIds }: { req: Paylo
   return (
     <Panel id="pinjaman-antar-project" icon="tMoneyChange" title={`Transfer pinjaman antar project (${count})`} data-pk-queue="project-loan">
       <p className="pk-nx-lead">
-        Pinjaman dana dan pengembalian yang sudah disetujui Direktur dan Owner. Eksekusi transfer mencatat kas keluar di akun asal (project asal) dan kas masuk di akun tujuan (project tujuan) sekaligus. Akun mengikuti pusat biaya saat disetujui.
+        Pinjaman dana dan pengembalian yang diajukan PM, Finance atau Admin (tanpa persetujuan). Eksekusi transfernya, atau batalkan dengan alasan. Eksekusi transfer mencatat kas keluar di akun asal (project asal) dan kas masuk di akun tujuan (project tujuan) sekaligus. Akun mengikuti pusat biaya saat diajukan.
       </p>
       {items.length === 0 ? (
         <p className="pk-nx-empty">Tidak ada transfer pinjaman antar project yang menunggu.</p>
@@ -950,6 +952,26 @@ export async function LoanTransferOrderSection({ req, companyIds }: { req: Paylo
             ) : (
               <p className="pk-nx-sub">Dieksekusi oleh Finance PT ini.</p>
             )}
+            {it.canExecute && hasRole(req, 'pk-finance', it.companyId) ? (
+              <div className="pk-kact">
+                <ReasonAction
+                  url={it.kind === 'loan' ? `/api/v1/project-loans/${it.loanId}/cancel` : `/api/v1/project-loans/${it.loanId}/repayments/${it.id}/cancel`}
+                  label="Batalkan"
+                  variant="secondary"
+                  title={`Batalkan ${it.kind === 'loan' ? 'pinjaman' : 'pengembalian'} ${it.docNo ?? `#${it.loanId}`}?`}
+                  description={<>Tidak ditransfer dan keluar dari Antrian Transfer. Alasan dikirim ke pengaju.</>}
+                  confirmLabel={it.kind === 'loan' ? 'Batalkan pinjaman' : 'Batalkan pengembalian'}
+                  summary={[
+                    ['Transfer', it.title],
+                    ['Pinjaman', it.docNo ?? `#${it.loanId}`],
+                    ['Dari', projectName(it.fromProject)],
+                    ['Ke', projectName(it.toProject)],
+                    ['Nominal', rp(it.amount)],
+                  ]}
+                  testId={`loan-order-cancel-${it.key}`}
+                />
+              </div>
+            ) : null}
           </article>
         ))}
         </div>
@@ -998,14 +1020,14 @@ export async function LoanEdit(props: AdminViewServerProps) {
       <Frame props={props} name="pinjaman-ubah">
         <PageHead props={props} title={`Ubah ${l.docNo ?? `draft pinjaman #${l.id}`}`}>{back}</PageHead>
         <Alert tone="bad" attr="not-editable">
-          <p>Hanya draft milik pembuatnya (PM project peminjam atau Finance) yang dapat diubah. Pinjaman yang sudah diajukan tidak dapat diubah lagi.</p>
+          <p>Hanya draft milik pembuatnya (PM project peminjam, Finance atau Admin) yang dapat diubah. Pinjaman yang sudah diajukan tidak dapat diubah lagi.</p>
         </Alert>
       </Frame>
     )
   }
   return (
     <Frame props={props} name="pinjaman-ubah">
-      <PageHead props={props} title={`Ubah draft pinjaman #${l.id}`} note="Nomor PJ diberikan saat diajukan. Direktur lalu Owner menyetujui; PM project pemberi diberi tahu.">
+      <PageHead props={props} title={`Ubah draft pinjaman #${l.id}`} note="Nomor PJ diberikan saat diajukan. Tanpa persetujuan; langsung diteruskan ke Finance. PM project pemberi diberi tahu.">
         {back}
       </PageHead>
       <Bento>

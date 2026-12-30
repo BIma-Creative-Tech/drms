@@ -35,7 +35,7 @@ export function registerIcLoanPaths(registry: OpenAPIRegistry, h: Helpers): void
   registry.registerPath({
     method: 'get',
     path: '/intercompany-loans/queue',
-    summary: '"Pencairan pinjaman antar-PT": instructed loans whose LENDER is a PT where the caller is Finance (?company= narrows); count = badge. canDisburse false for the instruction\'s creator (G1)',
+    summary: '"Pencairan pinjaman antar-PT": instructed loans whose LENDER is a PT where the caller is Finance (?company= narrows); count = badge. ADR 0034: the instruction\'s creator may execute it too (canDisburse always true)',
     security: h.security,
     request: { headers: h.deviceHeader, query: z.object({ company: L.IcLoanListQuery.shape.company }) },
     responses: h.res(200, 'Queue', L.IcLoanQueue, [400, 401, 403, 426]),
@@ -44,7 +44,7 @@ export function registerIcLoanPaths(registry: OpenAPIRegistry, h: Helpers): void
     method: 'get',
     path: '/intercompany-loans/lenders',
     summary:
-      'Instruction form (Owner of the borrower PT, else 403): the borrower\'s availability + requests waiting at their final decision (gap per request, gapAll), and every other active PT where the caller is Owner with its "Dana tersedia" and `sufficient` (available ≥ amount); short PTs are shown disabled',
+      'Instruction form (Owner or — ADR 0034 — Finance of the borrower PT, else 403): the borrower\'s availability + requests waiting at their final decision (gap per request, gapAll), and every other active PT where the caller is Owner or Finance with its "Dana tersedia" and `sufficient` (available ≥ amount); short PTs are shown disabled',
     security: h.security,
     request: { headers: h.deviceHeader, query: L.IcLenderQuery },
     responses: h.res(200, 'Lenders', L.IcLenderOptions, [400, 401, 403, 426, 429]),
@@ -62,7 +62,7 @@ export function registerIcLoanPaths(registry: OpenAPIRegistry, h: Helpers): void
     method: 'post',
     path: '/intercompany-loans',
     summary:
-      'Owner instruction "Perintahkan pinjaman antar-PT" (pk-principal STORED in both PTs, else 403 + access_denied): number PJA/{LENDER}/{YY}{MM}/#### → status instructed (the amount is reserved in the lender\'s commitments). Borrower without designated receiving account → 400 code INTERCOMPANY_NO_ACCOUNT; amount > the lender\'s "Dana tersedia" → 409 code LOAN_LENDER_INSUFFICIENT (lenderCompanyId, available, needed, gap); due date default + 30 days, ≥ today; linked requests of the borrower PT only. Notified: Finance of the lender (icloan.instructed) + Finance / Direktur of both PTs',
+      'Instruction "Perintahkan pinjaman antar-PT" (Owner or — ADR 0034 — Finance, STORED role in both PTs, else 403 + access_denied): number PJA/{LENDER}/{YY}{MM}/#### → status instructed (the amount is reserved in the lender\'s commitments). Borrower without designated receiving account → 400 code INTERCOMPANY_NO_ACCOUNT; amount > the lender\'s "Dana tersedia" → 409 code LOAN_LENDER_INSUFFICIENT (lenderCompanyId, available, needed, gap); due date default + 30 days, ≥ today; linked requests of the borrower PT only. Notified: Finance of the lender (icloan.instructed) + Finance / Direktur of both PTs',
     security: h.security,
     request: { headers: h.idem, body: body(L.IcLoanCreate) },
     responses: h.res(201, 'Loan', L.IcLoanDetail, write),
@@ -70,7 +70,7 @@ export function registerIcLoanPaths(registry: OpenAPIRegistry, h: Helpers): void
   registry.registerPath({
     method: 'post',
     path: '/intercompany-loans/{id}/cancel',
-    summary: 'Owner: cancel the instruction (reason) while waiting for the disbursement; the reservation is released (icloan.cancelled)',
+    summary: 'Owner or Finance of both PTs: cancel the instruction (reason) while waiting for the disbursement; the reservation is released (icloan.cancelled)',
     security: h.security,
     request: { headers: h.idem, params: idParam, body: body(L.IcLoanReason) },
     responses: h.res(200, 'Loan', L.IcLoanDetail, write),
@@ -79,7 +79,7 @@ export function registerIcLoanPaths(registry: OpenAPIRegistry, h: Helpers): void
     method: 'post',
     path: '/intercompany-loans/{id}/disburse',
     summary:
-      'Finance of the LENDER executes the disbursement (never the instruction\'s creator: 403, G1; DB-checked). Re-check of the lender: "Dana tersedia" + this loan\'s reservation ≥ amount, else 409 code LOAN_LENDER_INSUFFICIENT (the instruction stays, the Owner gets icloan.lender_insufficient). Source account of the lender: active, opening date, lock date (409 "Periode … sudah ditutup"), overdraft → 409 CASH_OVERDRAFT_CONFIRM_REQUIRED unless confirmOverdraft. Borrower: designated account (409 INTERCOMPANY_NO_ACCOUNT), its period of the date closed → 409 INTERCOMPANY_PERIOD_CLOSED. Writes KK (source intercompany) in the lender + automatic KM "Antar PT" in the borrower, paired in intercompany_links; status disbursed; icloan.disbursed to the Owner and the borrower\'s Finance + Direktur (the Owner then approves the short requests again — no automatic approval)',
+      'Finance of the LENDER executes the disbursement (ADR 0034: the instruction\'s creator may, audited). Re-check of the lender: "Dana tersedia" + this loan\'s reservation ≥ amount, else 409 code LOAN_LENDER_INSUFFICIENT (the instruction stays, its creator and the Owner get icloan.lender_insufficient). Source account of the lender: active, opening date, lock date (409 "Periode … sudah ditutup"), overdraft → 409 CASH_OVERDRAFT_CONFIRM_REQUIRED unless confirmOverdraft. Borrower: designated account (409 INTERCOMPANY_NO_ACCOUNT), its period of the date closed → 409 INTERCOMPANY_PERIOD_CLOSED. Writes KK (source intercompany) in the lender + automatic KM "Antar PT" in the borrower, paired in intercompany_links; status disbursed; icloan.disbursed to the Owner and the borrower\'s Finance + Direktur (the Owner then approves the short requests again — no automatic approval)',
     security: h.security,
     request: { headers: h.idem, params: idParam, body: body(L.IcLoanDisburse) },
     responses: h.res(200, 'Loan', L.IcLoanDetail, write),

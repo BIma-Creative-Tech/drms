@@ -105,8 +105,9 @@ void main() {
       expect(short.short, isTrue);
       expect(
         short.blockedReason,
-        'Dana bebas akun kas CSR SEPASO/KUTIM tidak cukup — kurang Rp 447.500. Tolak, atau Owner menginstruksikan '
-        'pinjaman antar proyek ke akun ini lalu menyetujui setelah Finance mentransfernya.',
+        'Dana bebas akun kas CSR SEPASO/KUTIM tidak cukup — kurang Rp 447.500. Tolak, atau Owner, Finance atau '
+        'Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui setelah '
+        'Finance mentransfernya.',
       );
       final local = fundCheckFromJson({...fundCheckPbJson(route: 'short'), 'blockedText': null})!;
       expect(local.blockedReason, short.blockedReason);
@@ -217,7 +218,8 @@ void main() {
       expect(
         fundProblemMessage(e),
         'Dana bebas akun kas CSR SEPASO/KUTIM tidak cukup: tersedia Rp 1.000.000, dibutuhkan Rp 1.447.500, kurang '
-        'Rp 447.500. Tolak, atau Owner menginstruksikan pinjaman antar proyek ke akun ini lalu menyetujui setelah '
+        'Rp 447.500. Tolak, atau Owner, Finance atau '
+        'Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui setelah '
         'Finance mentransfernya.',
       );
     });

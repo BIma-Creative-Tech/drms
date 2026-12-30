@@ -3748,7 +3748,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get loanNoBorrower =>
-      'Pinjaman antar project diajukan oleh PM project peminjam atau Finance. Anda belum menjadi PM project yang aktif.';
+      'Pinjaman antar project diajukan oleh PM project peminjam, Finance atau Admin. Anda belum menjadi PM project yang aktif.';
 
   @override
   String get loanBorrower => 'Project peminjam';
@@ -3790,17 +3790,17 @@ class AppLocalizationsId extends AppLocalizations {
   String get loanSaveChanges => 'Simpan perubahan';
 
   @override
-  String get loanSubmit => 'Ajukan ke Direktur';
+  String get loanSubmit => 'Ajukan pinjaman';
 
   @override
   String get loanSubmitConfirmTitle => 'Ajukan pinjaman?';
 
   @override
   String get loanSubmitConfirmBody =>
-      'Nomor PJ diberikan dan Direktur diberi tahu. Isi pinjaman tidak dapat diubah lagi.';
+      'Nomor PJ diberikan dan pinjaman dana langsung masuk Antrian Transfer Finance, tanpa persetujuan. Isi pinjaman tidak dapat diubah lagi.';
 
   @override
-  String get loanSubmitted => 'Pinjaman diajukan. Menunggu persetujuan Direktur.';
+  String get loanSubmitted => 'Pinjaman diajukan. Untuk dana, Finance mentransfer lewat Antrian Transfer.';
 
   @override
   String get loanSavedDraft => 'Draft pinjaman tersimpan.';
@@ -3816,6 +3816,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get loanCancelPrompt => 'Pinjaman dibatalkan (tidak dihapus). Alasan wajib.';
+
+  @override
+  String get loanCancelReversePrompt =>
+      'Dana sudah ditransfer: kas keluar dan kas masuknya dibalik otomatis, dan pinjaman dibatalkan. Transfer bank yang sebenarnya harus dikembalikan sendiri. Alasan wajib.';
 
   @override
   String get loanApprove => 'Setujui';
@@ -3888,7 +3892,7 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get loanTimeline => 'Alur persetujuan';
+  String get loanTimeline => 'Alur pinjaman';
 
   @override
   String get loanStepSubmitted => 'Diajukan PM peminjam';
@@ -4161,11 +4165,11 @@ class AppLocalizationsId extends AppLocalizations {
       'PT peminjam belum menetapkan rekening penerimaan antar-PT — pinjaman tidak dapat diterima.';
 
   @override
-  String get icLoanNoLenders => 'Tidak ada PT lain di mana Anda Owner.';
+  String get icLoanNoLenders => 'Tidak ada PT lain di mana Anda Owner atau Finance.';
 
   @override
   String get icLoanNotOwner =>
-      'Pinjaman antar-PT diperintahkan oleh Owner (peran Owner di PT pemberi dan PT peminjam).';
+      'Pinjaman antar-PT diperintahkan oleh Owner atau Finance (peran di PT pemberi dan PT peminjam).';
 
   @override
   String get icLoanLenderShort => 'Dana tersedia tidak cukup untuk nilai ini';
@@ -5071,13 +5075,13 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get loanListNote =>
-      'Diajukan PM project peminjam · disetujui Direktur · dana antar pusat biaya berbeda dicairkan Finance (kas keluar/masuk) · otomatis bila transfer dibayar dari akun lain';
+      'Diajukan PM project peminjam, Finance atau Admin, tanpa persetujuan · dana ditransfer Finance lewat Antrian Transfer (kas keluar/masuk) · otomatis bila transfer dibayar dari akun lain';
 
   @override
-  String get loanKpiPending => 'Menunggu persetujuan';
+  String get loanKpiPending => 'Menunggu transfer';
 
   @override
-  String get loanKpiPendingNone => 'Tidak ada yang menunggu Anda ✓';
+  String get loanKpiPendingNone => 'Antrian Transfer Finance';
 
   @override
   String loanKpiPendingMine(int count) {
@@ -5125,7 +5129,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get icLoanListNote =>
-      'Diperintahkan Owner · dicairkan Finance PT pemberi · dikembalikan Finance PT peminjam · uang nyata antar PT grup (KK + KM otomatis), tanpa bunga';
+      'Diperintahkan Owner atau Finance · dicairkan Finance PT pemberi · dikembalikan Finance PT peminjam · uang nyata antar PT grup (KK + KM otomatis), tanpa bunga';
 
   @override
   String get icLoanKpiReceivable => 'Piutang antar-PT (sisa)';
@@ -6002,14 +6006,14 @@ class AppLocalizationsId extends AppLocalizations {
   String get loanCashCancelled => 'Dibatalkan (jurnal balik)';
 
   @override
-  String get loanCashTbd => 'Ditentukan saat disetujui (dana → ditransfer Finance lewat Antrian Transfer)';
+  String get loanCashTbd => 'Ditentukan saat diajukan (dana → ditransfer Finance lewat Antrian Transfer)';
 
   @override
   String get loanCashNone => 'Tanpa transaksi kas (barang, atau pinjaman lama dengan pusat biaya sama)';
 
   @override
   String loanAwaitingDisbursement(String lender, String borrower) {
-    return 'Disetujui — menunggu Finance mentransfer dana dari $lender ke $borrower lewat Antrian Transfer.';
+    return 'Menunggu Finance mentransfer dana dari $lender ke $borrower lewat Antrian Transfer.';
   }
 
   @override
@@ -6100,7 +6104,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get loanRepayRequestHint =>
-      'Disetujui Direktur lalu Owner, kemudian ditransfer Finance lewat Antrian Transfer (kas keluar dari pusat biaya peminjam, kas masuk ke pusat biaya pemberi).';
+      'Tanpa persetujuan: langsung masuk Antrian Transfer Finance (kas keluar dari pusat biaya peminjam, kas masuk ke pusat biaya pemberi).';
 
   @override
   String loanRepayable(String amount) {
@@ -6112,7 +6116,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String loanRepayRequested(String amount) {
-    return 'Pengembalian $amount diajukan ke Direktur.';
+    return 'Pengembalian $amount diajukan. Menunggu transfer Finance.';
   }
 
   @override
@@ -6402,7 +6406,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get pliConfirmNote =>
-      'Pinjaman langsung disetujui dan masuk Antrian Transfer Finance. Pengajuan tetap menunggu keputusan Anda; setujui setelah Finance mentransfer pinjaman.';
+      'Pinjaman langsung disetujui dan masuk Antrian Transfer Finance. Pengajuan tetap menunggu persetujuan akhir, setelah Finance mentransfer pinjaman.';
 
   @override
   String pliConfirmFrom(String project, String account) {
@@ -6426,7 +6430,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String pliDone(String amount, String project) {
-    return 'Pinjaman $amount dari $project masuk Antrian Transfer Finance. Setujui pengajuan setelah transfer dieksekusi.';
+    return 'Pinjaman $amount dari $project masuk Antrian Transfer Finance. Pengajuan dapat disetujui setelah transfer dieksekusi.';
   }
 
   @override

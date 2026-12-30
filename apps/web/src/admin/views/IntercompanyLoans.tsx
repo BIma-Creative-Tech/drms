@@ -2,7 +2,7 @@ import type { AdminViewServerProps, PayloadRequest } from 'payload'
 import Link from 'next/link'
 import React from 'react'
 
-import { companiesWithRole, hasRole, hasRoleAny, membershipsOf } from '@/access/roles'
+import { companiesWithRole, hasRole, hasRoleAny } from '@/access/roles'
 import { DocSummaryProvider } from '@/admin/components/feedback/DocContext'
 import { IcLoanInstructForm } from '@/admin/components/icloans/IcLoanInstructForm'
 import { IcLoanMoneyForm } from '@/admin/components/icloans/IcLoanMoneyForm'
@@ -12,6 +12,7 @@ import { Panel } from '@/admin/components/ui/nexus'
 import { allowedValues, pageOfFind, parseListQuery, type ListQuery } from '@/admin/list-query'
 import { companyRefs } from '@/domain/companies'
 import { settings } from '@/domain/expense/common'
+import { icInstructCompanies } from '@/domain/intercompany/instruct-access'
 import { IC_LOAN_STATUS_LABELS, IC_LOAN_STATUSES, IC_OVERDUE_LABEL, type IcLoanStatus } from '@/domain/intercompany/loan-rules'
 import { icLoanPositions, icLoanReportScope } from '@/domain/intercompany/loan-report'
 import { IC_LOAN_READ_ROLES, icLoanDetail, icLoanHref, icLoanQueue, listIcLoans, loadVisibleIcLoan, type IcLoanSummary } from '@/domain/intercompany/loans'
@@ -114,13 +115,6 @@ function roleOf(lq: ListQuery): 'lender' | 'borrower' | undefined {
   return r.length === 1 ? r[0] : undefined
 }
 
-/** PTs where the caller is Owner (STORED pk-principal) — the borrowers he may instruct a loan for. */
-function ownerPts(req: PayloadRequest): number[] {
-  return membershipsOf(req.user, { all: true })
-    .filter((m) => (m.exactRoles ?? m.roles).includes('pk-principal'))
-    .map((m) => m.company)
-}
-
 // ================================================================ list
 
 export async function IcLoanList(props: AdminViewServerProps) {
@@ -138,12 +132,12 @@ export async function IcLoanList(props: AdminViewServerProps) {
   })
   const page = pageOfFind({ docs: d.page.items, page: d.page.page, totalDocs: d.page.totalDocs, totalPages: d.page.totalPages, limit: d.page.limit })
   const sum = (k: 'receivable' | 'payable' | 'overdue') => d.positions.reduce((s, x) => s + x[k], 0)
-  const canInstruct = ownerPts(req).length > 1
+  const canInstruct = icInstructCompanies(req).length > 1
   const filtered = Boolean(status.length || role || lq.q || lq.filters.terlambat)
   return (
     <Frame props={props} name="pinjaman-antar-pt">
       <style>{STYLE}</style>
-      <PageHead props={props} title="Pinjaman antar-PT" note="Diperintahkan Owner · dicairkan Finance PT pemberi · dikembalikan Finance PT peminjam · uang nyata antar PT grup (KK + KM otomatis), tanpa bunga">
+      <PageHead props={props} title="Pinjaman antar-PT" note="Diperintahkan Owner atau Finance · dicairkan Finance PT pemberi · dikembalikan Finance PT peminjam · uang nyata antar PT grup (KK + KM otomatis), tanpa bunga">
         <div className="pk-kact">
           {canInstruct ? (
             <Link className="pk-kbtn primary" href={`${BASE}/baru`} data-pk-link="icloan-baru">
@@ -186,11 +180,11 @@ export async function IcLoanList(props: AdminViewServerProps) {
   )
 }
 
-// ================================================================ new (Owner)
+// ================================================================ new (Owner / Finance, ADR 0034)
 
 export async function IcLoanNew(props: AdminViewServerProps) {
   const req = props.initPageResult.req
-  const mine = ownerPts(req)
+  const mine = icInstructCompanies(req)
   const head = (
     <PageHead props={props} title="Perintahkan pinjaman antar-PT" note="Nomor PJA dari PT pemberi. Finance PT pemberi mencairkan dari Antrian Transfer; Owner menyetujui ulang pengajuan setelah dana masuk.">
       {back}
@@ -201,7 +195,7 @@ export async function IcLoanNew(props: AdminViewServerProps) {
       <Frame props={props} name="pinjaman-antar-pt-baru">
         {head}
         <Alert tone="bad" attr="denied">
-          <p>Pinjaman antar-PT diperintahkan oleh Owner (peran Owner di PT pemberi dan PT peminjam).</p>
+          <p>Pinjaman antar-PT diperintahkan oleh Owner atau Finance yang memegang peran itu di PT pemberi dan PT peminjam.</p>
         </Alert>
       </Frame>
     )
@@ -223,7 +217,7 @@ export async function IcLoanNew(props: AdminViewServerProps) {
         </Card>
         <Card id="icloan-help" title="Alur" span={4}>
           <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.7 }}>
-            <li>Owner memilih PT pemberi yang dana tersedianya cukup; nilai dicadangkan di PT pemberi.</li>
+            <li>Owner atau Finance memilih PT pemberi yang dana tersedianya cukup; nilai dicadangkan di PT pemberi.</li>
             <li>Finance PT pemberi mencairkan (KK di PT pemberi, KM otomatis di rekening penerimaan antar-PT PT peminjam).</li>
             <li>Owner menyetujui ulang pengajuan yang tertahan — cek dana diulang saat itu.</li>
             <li>Finance PT peminjam mencatat pengembalian (boleh bertahap) sampai Lunas. Tanpa bunga; lewat jatuh tempo = Terlambat (pengingat harian).</li>
@@ -360,7 +354,7 @@ export async function IcLoanDetail(props: AdminViewServerProps) {
           </p>
         </Alert>
       ) : null}
-      {[l.ownRequestNote, l.droppedRequestNote, l.disburseBlockedByG1 ? 'Anda yang memerintahkan pinjaman ini — pencairan harus dicatat Finance lain (G1).' : null, !l.lenderHasReceivingAccount && active ? `PT ${lender} belum menetapkan rekening penerimaan antar-PT — pengembalian belum dapat dicatat.` : null]
+      {[l.ownRequestNote, l.droppedRequestNote, !l.lenderHasReceivingAccount && active ? `PT ${lender} belum menetapkan rekening penerimaan antar-PT — pengembalian belum dapat dicatat.` : null]
         .filter((x): x is string => !!x)
         .map((n) => (
           <p key={n} className="pk-note" data-pk-icloan-note style={{ margin: '0 0 8px' }}>
@@ -485,7 +479,7 @@ export async function IcLoanQueueSection({ req }: { req: PayloadRequest }) {
   return (
     <Panel id="pencairan-pinjaman" icon="tCardReceive" title={`Pencairan pinjaman antar-PT (${d.q.count})`} data-pk-queue="icloan">
       <p className="pk-nx-lead">
-        Perintah Owner: transfer dari PT pemberi ke rekening penerimaan antar-PT PT peminjam. KK tercatat di PT Anda, KM otomatis di PT peminjam. Pencairan tidak boleh dicatat oleh pembuat perintah (G1); dana tersedia PT diperiksa ulang.
+        Perintah Owner / Finance: transfer dari PT pemberi ke rekening penerimaan antar-PT PT peminjam. KK tercatat di PT Anda, KM otomatis di PT peminjam. Pemberi perintah boleh mencairkan sendiri (tercatat di audit); dana tersedia PT diperiksa ulang.
       </p>
       {d.q.items.length === 0 ? (
         <p className="pk-nx-empty">Tidak ada pinjaman antar-PT yang menunggu pencairan.</p>

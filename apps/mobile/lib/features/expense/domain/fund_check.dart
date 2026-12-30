@@ -185,7 +185,8 @@ bool _hasPb(String? pbName) => pbName != null && pbName.isNotEmpty;
 
 /// 2026-10-26: the way out while the project's cash account is short (web `PB_WAY_OUT`).
 const fundPbWayOut =
-    'Tolak, atau Owner menginstruksikan pinjaman antar proyek ke akun ini lalu menyetujui setelah Finance mentransfernya.';
+    'Tolak, atau Owner, Finance atau Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui '
+    'setelah Finance mentransfernya.';
 
 /// Web `blockedDecisionText` (`domain/fundcheck/rules.ts`); [pbName] = the project's Pusat Biaya, if any.
 String fundBlockedText(int gap, {String? pbName}) => _hasPb(pbName)

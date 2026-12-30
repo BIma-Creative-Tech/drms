@@ -56,10 +56,10 @@ export const Capabilities = z
     }),
     instructIntercompanyLoan: z.boolean().meta({
       description:
-        'ADR 0029: Owner (pk-principal AS STORED) — may instruct a "Pinjaman antar-PT" (POST /intercompany-loans; the lender list GET /intercompany-loans/lenders) and sees `instruct_loan` on a short request. The server re-checks the Owner role in BOTH PTs.',
+        'ADR 0029 / 0034: Owner (pk-principal AS STORED), or Finance holding the role in more than one PT — may instruct a "Pinjaman antar-PT" (POST /intercompany-loans; the lender list GET /intercompany-loans/lenders) and sees `instruct_loan` on a short request. The server re-checks the role in BOTH PTs.',
     }),
     disburseIntercompanyLoan: z.boolean().meta({
-      description: 'ADR 0029: Finance (stored) — the "Pencairan pinjaman antar-PT" queue (GET /intercompany-loans/queue) and the disbursement of loans whose LENDER is this PT (never one the caller instructed, G1).',
+      description: 'ADR 0029: Finance (stored) — the "Pencairan pinjaman antar-PT" queue (GET /intercompany-loans/queue) and the disbursement of loans whose LENDER is this PT.',
     }),
     attendanceOnBehalf: z.boolean().meta({
       description: 'ADR 0032: may record check-in / check-out on behalf of an employee — PM (team members at team locations, APK and — DRMS 24/10 — web) or Admin Staff (any employee of the PT incl. those without an account; web POST /attendance/on-behalf and APK). The server re-checks.',

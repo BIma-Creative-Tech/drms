@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-31
+
+**Pinjaman antar proyek tanpa persetujuan** (branch `feat/d3012-loan-direct-finance`, ADR 0034, user 2026-12-30): web +
+database (2 additive migrations `20261230_10xx00_d3012_*`) + APK 0.18.0. Expense approvals are unchanged.
+
+### Changed
+
+- **Inter-project loans and their repayments need no Direktur / Owner approval.** Filed by the borrower PM, Finance or
+  Admin (new), they are transfer orders in Antrian Transfer at once. Rows submitted before keep their decision steps.
+- **Cancel with a reason:** creator, Finance, Admin, Direktur and Owner before the transfer; Finance also after it (KK / KM
+  reversed, only while the borrower account still holds the money and nothing was repaid).
+- **"Instruksi pinjam antar proyek"** also for Finance and Admin; **inter-PT loans** also instructed by Finance holding the
+  role in both PTs, who may disburse his own instruction.
+- Overdue reminders also go to Finance and Admin; the list tile shows "Menunggu transfer".
+
+### Added
+
+- A loan of money needs a Pusat Biaya on both projects (409 otherwise). Lender fund check at submit and at the transfer for every loan (PTs with the fund check on); notifications
+  `project_loan.cancelled` and `project_loan.repayment_cancelled`; API `totals.awaitingTransfer`.
+
 **Web dev-dependency security fix (next web release; no code change)** (branch `fix/d2912-aab-gitleaks-allow`):
 
 ### Security

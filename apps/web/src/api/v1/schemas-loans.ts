@@ -10,6 +10,8 @@ import { LOAN_ACTIONS, LOAN_G1_EXCEPTIONS, LOAN_KINDS, LOAN_ORIGINS, LOAN_STATUS
  * scripts/gen-openapi.mjs).
  * 2026-10-24 (DRMS 24/10 #10–#12): PM or Finance files; Direktur (level 1) → Owner (level 2); a cash-backed loan and
  * each repayment request of it become transfer orders (`GET /project-loans/transfer-orders`) Finance executes.
+ * 2026-12-30 (ADR 0034): borrower PM, Finance or Admin files; NO approval — a transfer order at once, executed by Finance
+ * or cancelled with a reason. The approval fields / actions remain for rows submitted before.
  */
 const id = z.number().int().positive()
 const rupiah = z.number().int()
@@ -20,7 +22,7 @@ const amount = z.number({ error: 'Nilai wajib diisi.' }).int('Nilai harus bilang
 export const LoanCreate = z
   .object({
     company: createCompanyField,
-    borrowerProjectId: id.meta({ description: 'Project peminjam — the caller must be its PM (projects.pm, pk-pm) or Finance (pk-finance) of its PT (2026-10-24).' }),
+    borrowerProjectId: id.meta({ description: 'Project peminjam — the caller must be its PM (projects.pm, pk-pm), Finance (pk-finance) or Admin (pk-admin, ADR 0034) of its PT.' }),
     lenderProjectId: id.meta({ description: 'Project pemberi pinjaman — same PT, ≠ borrower (open project).' }),
     kind: z.enum(LOAN_KINDS).optional().meta({ description: 'dana (default) | barang (value in Rp; the cost stays on the lender RAP).' }),
     amount: amount.meta({ description: 'Nilai pinjaman (Rp, > 0).' }),
@@ -118,16 +120,16 @@ export const LoanSummary = z
     companyId: id.nullable(),
     docNo: z.string().nullable().meta({ description: 'PJ/{COMPANY}/{YY}{MM}/#### (issued at submit).' }),
     status: z.enum(LOAN_STATUSES),
-    statusLabel: z.string().meta({ description: '2026-10-24: "Menunggu persetujuan Direktur" / "Menunggu persetujuan Owner" per level; "Disetujui – menunggu transfer Finance" while the transfer order waits.' }),
-    approvalLevel: z.union([z.literal(1), z.literal(2)]).nullable().meta({ description: '2026-10-24 (#10): level a pending loan waits at — 1 Direktur, 2 Owner; null otherwise.' }),
+    statusLabel: z.string().meta({ description: '2026-10-24: "Menunggu persetujuan Direktur" / "Menunggu persetujuan Owner" per level (rows submitted before ADR 0034); "Menunggu transfer Finance" while the transfer order waits.' }),
+    approvalLevel: z.union([z.literal(1), z.literal(2)]).nullable().meta({ description: '2026-10-24 (#10): level a pending loan waits at — 1 Direktur, 2 Owner; null otherwise (ADR 0034: always null for a loan submitted since 2026-12-30).' }),
     overdue: z.boolean().meta({ description: 'Derived "Terlambat": due date before today, outstanding > 0, approved / partially repaid.' }),
     overdueLabel: z.string().nullable(),
     daysOverdue: z.number().int(),
     kind: z.enum(LOAN_KINDS),
     kindLabel: z.string(),
-    origin: z.enum(LOAN_ORIGINS).meta({ description: 'ADR 0031: manual = PM / Finance → Direktur → Owner; transfer = automatic (Finance paid a project request from another account).' }),
-    originLabel: z.string().meta({ description: '"Diajukan PM" / "Diajukan Finance" / "Otomatis dari transfer" / "Instruksi Owner".' }),
-    submitterRole: z.enum(LOAN_SUBMITTER_ROLES).nullable().meta({ description: '2026-10-24 (#10): the creator filed as borrower PM or as Finance (null for an automatic loan; legacy loans = pm). 2026-10-26: owner = instructed by the final decider of `expenseRequest` (born approved, no Direktur / Owner level).' }),
+    origin: z.enum(LOAN_ORIGINS).meta({ description: 'ADR 0031: manual = filed by PM / Finance / Admin (ADR 0034: no approval); transfer = automatic (Finance paid a project request from another account).' }),
+    originLabel: z.string().meta({ description: '"Diajukan PM" / "Diajukan Finance" / "Diajukan Admin" / "Otomatis dari transfer" / "Instruksi Owner" / "Instruksi Finance" / "Instruksi Admin" (instructed = linked to `expenseRequest`).' }),
+    submitterRole: z.enum(LOAN_SUBMITTER_ROLES).nullable().meta({ description: '2026-10-24 (#10): the creator filed as borrower PM or as Finance (null for an automatic loan; legacy loans = pm). 2026-10-26: owner = instructed by the final decider of `expenseRequest` (born approved, no Direktur / Owner level). 2026-12-30 (ADR 0034): admin = filed by an Admin of the PT; finance / admin with `expenseRequest` = instructed by them.' }),
     lenderProject: projectRef.nullable().meta({ description: 'Null for an automatic loan — its lender is `lenderCashAccount`.' }),
     borrowerProject: projectRef,
     lenderCashAccount: accountRef.nullable().meta({ description: 'ADR 0031: Pusat Biaya of the lender (frozen at the approval / the transfer).' }),
@@ -135,10 +137,10 @@ export const LoanSummary = z
     cashBacked: z.boolean().meta({ description: 'ADR 0031: money between two known accounts (2026-10-24: also one shared account) — the transfer orders post KK / KM.' }),
     disbursedAt: z.string().nullable(),
     disbursedBy: z.object({ id, name: z.string().nullable() }).nullable(),
-    awaitingDisbursement: z.boolean().meta({ description: 'Approved, cash-backed, transfer order not executed yet ("Disetujui – menunggu transfer Finance").' }),
+    awaitingDisbursement: z.boolean().meta({ description: 'Approved, cash-backed, transfer order not executed yet ("Menunggu transfer Finance").' }),
     transferQueueHref: z.string().nullable().meta({ description: '2026-10-24 (#11): web "Antrian Transfer" anchor of the loan\'s transfer order while it waits.' }),
     transfer: z.object({ id, docNo: z.string().nullable() }).nullable().meta({ description: 'ADR 0031: the transfer of an automatic loan.' }),
-    expenseRequest: z.object({ id, docNo: z.string().nullable() }).nullable().meta({ description: '2026-10-26: the expense request an Owner-instructed loan covers (it is approved after this loan\'s transfer).' }),
+    expenseRequest: z.object({ id, docNo: z.string().nullable() }).nullable().meta({ description: '2026-10-26: the expense request an instructed loan covers (it is approved after this loan\'s transfer).' }),
     amount: rupiah,
     repaidTotal: rupiah,
     outstanding: rupiah.meta({ description: 'amount − posted repayments (Draft / Menunggu: the requested amount; Ditolak / Dibatalkan: 0).' }),
@@ -160,10 +162,10 @@ export const LoanSummary = z
   .meta({ id: 'ProjectLoanSummary' })
 
 export const LoanDetail = LoanSummary.extend({
-  allowedActions: z.array(z.enum(LOAN_ACTIONS)).meta({ description: 'edit/submit: creator (borrower PM / Finance, Draft); cancel: creator (Draft/Menunggu) or Direktur (Disetujui, no repayment, not transferred, not automatic); approve/reject: the pool of the CURRENT level (1 Direktur, 2 Owner; G1); disburse: Finance — execute the transfer order (web: in Antrian Transfer); repay: borrower PM / Finance — cash-backed: a repayment REQUEST after the transfer while `repayableAmount` > 0.' }),
+  allowedActions: z.array(z.enum(LOAN_ACTIONS)).meta({ description: 'edit/submit: creator (borrower PM / Finance / Admin, Draft); cancel (reason; ADR 0034): creator in Draft; creator, Finance, Admin, Direktur or Owner while not transferred; Finance only once transferred (KK / KM reversed, no repayment, the borrower account still holds the money); never an automatic loan; approve/reject: rows submitted before ADR 0034 — the pool of the CURRENT level (1 Direktur, 2 Owner; G1); disburse: Finance — execute the transfer order (web: in Antrian Transfer); repay: borrower PM / Finance / Admin — cash-backed: a transfer order after the loan\'s transfer while `repayableAmount` > 0.' }),
   disbursement: z.object({ kk: z.string().nullable(), km: z.string().nullable() }).nullable().meta({ description: 'ADR 0031: entry numbers of the disbursement KK (lender) / KM (borrower); null when no cash moved.' }),
   mayVoidRepayment: z.boolean(),
-  repaymentNeedsApproval: z.boolean().meta({ description: '2026-10-24 (#12): cash-backed — a repayment is a request (Direktur → Owner → transfer order); else recorded at once.' }),
+  repaymentNeedsApproval: z.boolean().meta({ description: '2026-10-24 (#12): cash-backed — a repayment is FILED (planned date) and then transferred by Finance (Antrian Transfer); else recorded at once. ADR 0034: no approval in between; the name is kept for released APKs.' }),
   repayableAmount: rupiah.meta({ description: 'Max of a new repayment: outstanding minus requests not executed yet.' }),
   today: date.meta({ description: 'Business date of the loan\'s PT (max date of a repayment).' }),
   g1Note: z.string().nullable(),
@@ -189,7 +191,7 @@ export const LoanDetail = LoanSummary.extend({
       executedBy: userRef.nullable(),
       createdAt: z.string().nullable(),
       cash: z.object({ kk: z.string().nullable(), km: z.string().nullable() }).nullable().meta({ description: 'ADR 0031: entry numbers of the repayment KK (borrower) / KM (lender); null for a claim, a request or a voided repayment.' }),
-      allowedActions: z.array(z.enum(REPAYMENT_ACTIONS)).meta({ description: 'approve/reject: the pool of the current level (G1: never the submitter); cancel: submitter (pending) or Finance / submitter (approved); execute: Finance (approved, in Antrian Transfer); void: posted (Direktur / Finance; Finance only when cash moved).' }),
+      allowedActions: z.array(z.enum(REPAYMENT_ACTIONS)).meta({ description: 'approve/reject: rows submitted before ADR 0034 (the pool of the current level); cancel (reason): submitter, Finance, Admin, Direktur or Owner while not transferred; execute: Finance (approved, in Antrian Transfer); void: posted (Direktur / Finance; Finance only when cash moved).' }),
       transferQueueHref: z.string().nullable(),
       decisions: z.array(decisionRow),
     }),
@@ -206,9 +208,9 @@ export const LoanList = z
     limit: z.number().int(),
     summary: z
       .object({
-        totals: z.object({ pending: z.number().int(), amount: rupiah, repaid: rupiah, outstanding: rupiah, overdueCount: z.number().int(), overdue: rupiah }),
+        totals: z.object({ pending: z.number().int().meta({ description: 'Loans submitted before ADR 0034 that still wait for a decision.' }), awaitingTransfer: z.number().int().meta({ description: 'ADR 0034: loans waiting for Finance\'s transfer.' }), amount: rupiah, repaid: rupiah, outstanding: rupiah, overdueCount: z.number().int(), overdue: rupiah }),
         inboxCount: z.number().int().meta({ description: 'Loans waiting for the caller\'s decision (Direktur level 1 / Owner level 2).' }),
-        canCreate: z.boolean().meta({ description: 'The caller is PM of a borrower project or Finance of a PT ("Ajukan pinjaman").' }),
+        canCreate: z.boolean().meta({ description: 'The caller is PM of a borrower project, Finance or Admin of a PT ("Ajukan pinjaman").' }),
       })
       .optional()
       .meta({ description: 'Only with `summary=1`: the web list tiles (whole loan scope of the caller, not the filters).' }),
@@ -282,7 +284,7 @@ export const LoanTransferOrders = z
 const option = z.object({ id, code: z.string(), name: z.string(), companyId: id })
 export const LoanOptions = z
   .object({
-    borrowers: z.array(option).meta({ description: 'Projects whose PM is the caller (pk-pm) and — 2026-10-24 — every open project of a PT where the caller is Finance.' }),
+    borrowers: z.array(option).meta({ description: 'Projects whose PM is the caller (pk-pm) and — 2026-10-24 — every open project of a PT where the caller is Finance (ADR 0034: or Admin).' }),
     lenders: z.array(option).meta({ description: 'Open projects of the same PT(s).' }),
   })
   .meta({ id: 'ProjectLoanOptions' })

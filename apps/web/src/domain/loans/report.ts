@@ -102,11 +102,11 @@ export async function loanRows(req: PayloadRequest, scope: ReportScope, f: LoanR
   return r.map(toRow)
 }
 
-export type LoanTotals = { count: number; amount: number; repaid: number; outstanding: number; overdue: number; overdueCount: number; pending: number; byCompany: Array<{ companyId: number; count: number; amount: number; repaid: number; outstanding: number }> }
+export type LoanTotals = { count: number; amount: number; repaid: number; outstanding: number; overdue: number; overdueCount: number; pending: number; awaitingTransfer: number; byCompany: Array<{ companyId: number; count: number; amount: number; repaid: number; outstanding: number }> }
 
 /** Totals over ALL pages of the same filter (approved and later count in the money figures). */
 export async function loanTotals(req: PayloadRequest, scope: ReportScope, f: LoanReportFilter = {}): Promise<LoanTotals> {
-  const r = await rows<{ company_id: number; n: number; amount: string | null; repaid: string | null; outstanding: string | null; overdue: string | null; overdue_n: number; pending: number }>(
+  const r = await rows<{ company_id: number; n: number; amount: string | null; repaid: string | null; outstanding: string | null; overdue: string | null; overdue_n: number; pending: number; awaiting: number }>(
     req,
     sql`SELECT l.company_id, count(*)::int AS n,
                coalesce(sum(l.amount) FILTER (WHERE ${ACTIVE}), 0) AS amount,
@@ -114,14 +114,15 @@ export async function loanTotals(req: PayloadRequest, scope: ReportScope, f: Loa
                coalesce(sum(l.amount - l.repaid_total) FILTER (WHERE ${ACTIVE}), 0) AS outstanding,
                coalesce(sum(l.amount - l.repaid_total) FILTER (WHERE ${OVERDUE}), 0) AS overdue,
                (count(*) FILTER (WHERE ${OVERDUE}))::int AS overdue_n,
-               (count(*) FILTER (WHERE l.status::text = 'pending_approval'))::int AS pending
+               (count(*) FILTER (WHERE l.status::text = 'pending_approval'))::int AS pending,
+               (count(*) FILTER (WHERE l.status::text = 'approved' AND l.cash_backed AND l.disbursed_at IS NULL))::int AS awaiting
           FROM ${FROM}
          WHERE ${where(scope, f)}
          GROUP BY l.company_id ORDER BY l.company_id`,
   )
   const byCompany = r.map((x) => ({ companyId: Number(x.company_id), count: Number(x.n), amount: Number(x.amount), repaid: Number(x.repaid), outstanding: Number(x.outstanding) }))
   const sum = (k: keyof (typeof r)[number]) => r.reduce((a, x) => a + Number(x[k] ?? 0), 0)
-  return { count: sum('n'), amount: sum('amount'), repaid: sum('repaid'), outstanding: sum('outstanding'), overdue: sum('overdue'), overdueCount: sum('overdue_n'), pending: sum('pending'), byCompany }
+  return { count: sum('n'), amount: sum('amount'), repaid: sum('repaid'), outstanding: sum('outstanding'), overdue: sum('overdue'), overdueCount: sum('overdue_n'), pending: sum('pending'), awaitingTransfer: sum('awaiting'), byCompany }
 }
 
 export type ProjectLoanFigures = {

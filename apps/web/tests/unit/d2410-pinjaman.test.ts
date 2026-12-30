@@ -79,7 +79,7 @@ describe('labels per level / origin', () => {
     expect(pendingLabel(2)).toBe('Menunggu persetujuan Owner')
     expect(levelOf(null)).toBe(1) // legacy / unset = level 1
     expect(loanStatusLabel({ status: 'pending_approval', approvalLevel: 2 })).toBe('Menunggu persetujuan Owner')
-    expect(loanStatusLabel({ status: 'approved', awaitingDisbursement: true })).toBe('Disetujui – menunggu transfer Finance')
+    expect(loanStatusLabel({ status: 'approved', awaitingDisbursement: true })).toBe('Menunggu transfer Finance')
     expect(loanStatusLabel({ status: 'approved' })).toBe('Disetujui')
     expect(loanOriginLabel('manual', 'finance')).toBe('Diajukan Finance')
     expect(loanOriginLabel('manual', null)).toBe('Diajukan PM')
@@ -88,21 +88,23 @@ describe('labels per level / origin', () => {
 })
 
 describe('repayment requests (#12)', () => {
-  const rc = (over: Partial<RepaymentActorContext> = {}): RepaymentActorContext => ({ status: 'pending_approval', isCreator: false, isDirektur: false, isFinance: false, mayDecide: false, cashBacked: true, ...over })
+  const rc = (over: Partial<RepaymentActorContext> = {}): RepaymentActorContext => ({ status: 'pending_approval', isCreator: false, isDirektur: false, isFinance: false, isAdmin: false, mayDecide: false, cashBacked: true, ...over })
   it('statuses: posted = executed (existing rows), transitions mirrored by the DB guard', () => {
     expect(REPAYMENT_STATUSES).toEqual(['pending_approval', 'approved', 'posted', 'void', 'rejected', 'cancelled'])
     expect(REPAYMENT_TRANSITIONS.pending_approval).toEqual(['approved', 'rejected', 'cancelled'])
     expect(REPAYMENT_TRANSITIONS.approved).toEqual(['posted', 'cancelled'])
     expect(REPAYMENT_TRANSITIONS.posted).toEqual(['void'])
     expect(repaymentStatusLabel('pending_approval', 2)).toBe('Menunggu persetujuan Owner')
-    expect(repaymentStatusLabel('approved')).toBe('Disetujui – menunggu transfer Finance')
+    expect(repaymentStatusLabel('approved')).toBe('Menunggu transfer Finance')
   })
-  it('row actions: decide at the level, submitter cancels while pending, Finance executes (also its own) / cancels once approved, void once posted', () => {
+  it('row actions: decide at the level, Finance executes (also its own); submitter, Finance, Admin, Direktur / Owner cancel until then (ADR 0034), void once posted', () => {
     expect(repaymentAllowedActions(rc({ mayDecide: true }))).toEqual(['approve', 'reject'])
     expect(repaymentAllowedActions(rc({ isCreator: true }))).toEqual(['cancel'])
     expect(repaymentAllowedActions(rc({ status: 'approved', isFinance: true, isCreator: true }))).toEqual(['execute', 'cancel'])
     expect(repaymentAllowedActions(rc({ status: 'approved', isCreator: true }))).toEqual(['cancel'])
-    expect(repaymentAllowedActions(rc({ status: 'approved', isDirektur: true }))).toEqual([])
+    expect(repaymentAllowedActions(rc({ status: 'approved', isDirektur: true }))).toEqual(['cancel'])
+    expect(repaymentAllowedActions(rc({ status: 'approved', isAdmin: true }))).toEqual(['cancel'])
+    expect(repaymentAllowedActions(rc({ status: 'approved' }))).toEqual([])
     expect(repaymentAllowedActions(rc({ status: 'posted', isFinance: true }))).toEqual(['void'])
     expect(repaymentAllowedActions(rc({ status: 'posted', isDirektur: true }))).toEqual([]) // cash moved: Finance only
     expect(repaymentAllowedActions(rc({ status: 'posted', isDirektur: true, cashBacked: false }))).toEqual(['void'])
