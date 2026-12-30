@@ -6778,7 +6778,7 @@ abstract class AppLocalizations {
   /// No description provided for @loanSubmitted.
   ///
   /// In id, this message translates to:
-  /// **'Pinjaman diajukan. Dana menunggu transfer Finance.'**
+  /// **'Pinjaman diajukan. Untuk dana, Finance mentransfer lewat Antrian Transfer.'**
   String get loanSubmitted;
 
   /// No description provided for @loanSavedDraft.
@@ -6810,6 +6810,12 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Pinjaman dibatalkan (tidak dihapus). Alasan wajib.'**
   String get loanCancelPrompt;
+
+  /// No description provided for @loanCancelReversePrompt.
+  ///
+  /// In id, this message translates to:
+  /// **'Dana sudah ditransfer: kas keluar dan kas masuknya dibalik otomatis, dan pinjaman dibatalkan. Transfer bank yang sebenarnya harus dikembalikan sendiri. Alasan wajib.'**
+  String get loanCancelReversePrompt;
 
   /// No description provided for @loanApprove.
   ///

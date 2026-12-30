@@ -17,7 +17,8 @@ projects of the same PT does not leave the PT; the expense that finally spends i
 
 1. **No approval** for an inter-project loan (PJ) and for its repayment. A submitted loan is `approved` at once (numbered,
    level 0, decided by its creator, audited `directSubmission`). Money between two accounts becomes a transfer order in
-   Antrian Transfer, assigned to every Finance user of the PT; goods stay a claim. A repayment of a cash-backed loan is
+   Antrian Transfer, assigned to every Finance user of the PT; goods stay a claim. A loan of money is refused (409) while
+   either project has no Pusat Biaya: without two accounts there is nothing for Finance to transfer. A repayment of a cash-backed loan is
    likewise a transfer order at once.
 2. **Who files:** the borrower project's PM, Finance and **Admin** (`pk-admin`; not `pk-admin-staff`) of the PT.
 3. **Finance executes or cancels with a reason.** Before the transfer the creator, Finance, Admin, Direktur and Owner may
@@ -25,7 +26,7 @@ projects of the same PT does not leave the PT; the expense that finally spends i
    is posted or open, or when the borrower account no longer holds the money (then it is settled by a repayment).
 4. **The filer may execute his own transfer** (audited `selfExecuted`), for inter-PT loans too.
 5. **Hard fund check:** in a PT with "Cek dana" on, the lender account's dana bebas must cover the loan at submit and
-   again at the transfer (409 `FUND_INSUFFICIENT`). A PT with the switch off is not checked, except for instructed loans.
+   again at the transfer (409 `FUND_INSUFFICIENT`; the balance is named only to roles that read Kas, not to a filing PM). A PT with the switch off is not checked, except for instructed loans.
 6. **"Instruksi pinjam antar proyek"** stays, without a separate approval; the final decider, Finance and Admin may use it.
    **The expense request itself still needs the Owner's approval** — nothing changes in the expense flow.
 7. **Inter-PT loans (PJA)** may be instructed (and an open instruction cancelled) by the Owner or by Finance, holding one
@@ -35,6 +36,8 @@ projects of the same PT does not leave the PT; the expense that finally spends i
 
 ## Consequences
 
+- A **repayment** is not checked against the borrower account's dana bebas at submit (as before); the transfer still
+  refuses to overdraw the balance without confirmation. Open question to the user, 2026-12-30.
 - One Finance user can file, transfer and instruct alone. This is accepted by the user; the controls left are the fund
   check, the audit trail, the notifications and the reports.
 - **In flight:** no data migration. A loan or repayment submitted before keeps its Direktur / Owner steps and can still

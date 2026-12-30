@@ -46,7 +46,7 @@ import {
   type IcLoanStatus,
   type IcMovementKind,
 } from './loan-rules'
-import { IC_INSTRUCT_ROLES, icInstructCompanies } from './instruct-access'
+import { IC_INSTRUCT_ROLES, icInstructCompanies, mayInstructIcLoan } from './instruct-access'
 import { asSystem, cashInSource, designatedAccount, INTERCOMPANY_NO_ACCOUNT, prepareReceiver } from './service'
 
 /**
@@ -499,7 +499,8 @@ async function activeCompanies(req: PayloadRequest, ids: readonly number[]): Pro
  * receiving account (a repayment needs it).
  */
 export async function icLenderOptions(req: PayloadRequest, borrowerId: number, amount: number | null) {
-  if (!hasExactRole(req, IC_INSTRUCT_ROLES, borrowerId)) fail(403, 'Pinjaman antar-PT diperintahkan oleh Owner atau Finance.')
+  // the Owner as before; Finance only when he holds the role in another PT too (figures of the PT are no reason to open this)
+  if (!hasExactRole(req, 'pk-principal', borrowerId) && !mayInstructIcLoan(req, borrowerId)) fail(403, 'Pinjaman antar-PT diperintahkan oleh Owner, atau Finance yang memegang peran itu di kedua PT.')
   const mine = icInstructCompanies(req)
   const refs = await refsOf(req, mine)
   const bf = await fundFigures(req, borrowerId)
@@ -783,7 +784,10 @@ async function postMovement(
  */
 export async function disburseIcLoan(req: PayloadRequest, id: number, input: MovementInput) {
   const l = await loadVisibleIcLoan(req, id, { lock: true })
-  if (!hasRole(req, 'pk-finance', l.lenderId)) fail(403, 'Pencairan pinjaman antar-PT dicatat Finance PT pemberi.')
+  if (!hasRole(req, 'pk-finance', l.lenderId)) {
+    await denied(req, 'disburse', 'pencairan pinjaman antar-PT oleh bukan Finance PT pemberi', { loanId: l.id }, l.lenderId)
+    fail(403, 'Pencairan pinjaman antar-PT dicatat Finance PT pemberi.')
+  }
   if (l.status !== 'instructed') fail(409, `Pinjaman tidak menunggu pencairan (status: ${IC_LOAN_STATUS_LABELS[l.status]}).`)
   if (!input.bankRef.trim()) fail(400, 'Nomor referensi bank wajib diisi.', [{ path: 'bankRef', message: 'Wajib.' }])
   await lockFunds(req, [l.lenderId, l.borrowerId])

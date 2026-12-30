@@ -7,7 +7,7 @@ import { contextCompanyId, displayNames, membersWithRole } from '@/domain/compan
 import { signDecision, signerColumns, type DecisionSigner } from '@/domain/direktur-signature'
 import { today } from '@/domain/expense/common'
 import { claimMedia } from '@/domain/expense/receipts'
-import { auditFundInsufficient, fundCheckEnabled, lockFunds, pbFigures } from '@/domain/fundcheck/service'
+import { auditFundInsufficient, FUND_PANEL_ROLES, fundCheckEnabled, lockFunds, pbFigures } from '@/domain/fundcheck/service'
 import { FUND_INSUFFICIENT } from '@/domain/fundcheck/rules'
 import { notificationTemplate, pushEnabled } from '@/domain/notifications'
 import { parseBusinessDate } from '@/domain/numbering'
@@ -655,7 +655,8 @@ async function assertLenderFunds(req: PayloadRequest, loan: LoanDoc, c: { lender
   const free = f.available + reserved
   if (free >= amount) return free
   await auditFundInsufficient(req, { docType: 'project_loan', docId: loan.id, docNo: loan.docNo }, c.at, { companyId: company, balance: f.balance, commitments: f.commitments - reserved, available: free, needed: amount }, company, null)
-  const figures = `tersedia ${formatRupiah(free)}, dibutuhkan ${formatRupiah(amount)}`
+  // the balance of an account only to those who read Kas: a filing PM learns that it is short, not by how much
+  const figures = hasRole(req, FUND_PANEL_ROLES, company) ? `tersedia ${formatRupiah(free)}, dibutuhkan ${formatRupiah(amount)}` : `dibutuhkan ${formatRupiah(amount)}`
   return fail(
     409,
     FUND_INSUFFICIENT,
@@ -682,6 +683,11 @@ export async function submitLoan(req: PayloadRequest, id: number): Promise<LoanD
   const { lender, borrower } = await checkProjects(req, relId(doc.lenderProject)!, relId(doc.borrowerProject)!)
   const lenderCashAccount = relId(lender.cashAccount) ?? null
   const borrowerCashAccount = relId(borrower.cashAccount) ?? null
+  // ADR 0034: every loan of money is a transfer order for Finance — without both accounts there is nothing to transfer
+  if (doc.kind === 'dana' && (lenderCashAccount === null || borrowerCashAccount === null)) {
+    const side = borrowerCashAccount === null ? 'peminjam' : 'pemberi'
+    fail(409, 'STATE_CONFLICT', `Project ${side} belum punya pusat biaya (akun kas), jadi dana tidak bisa ditransfer. Minta Admin mengisi pusat biaya project itu dulu.`, side === 'peminjam' ? 'borrowerProjectId' : 'lenderProjectId')
+  }
   const cashBacked = isCashBacked({ kind: doc.kind, lenderCashAccountId: lenderCashAccount, borrowerCashAccountId: borrowerCashAccount })
   const lenderAvailable = cashBacked ? await assertLenderFunds(req, doc, { lenderAccountId: lenderCashAccount!, borrowerAccountId: borrowerCashAccount!, at: 'submit' }) : null
   const docNo = doc.docNo ?? (await allocateDocNo(req, 'project_loan', { companyId: company, date: parseBusinessDate(doc.loanDate), docId: String(id) })).docNo
@@ -1276,6 +1282,7 @@ export async function createTransferLoan(req: PayloadRequest, input: TransferLoa
   const company = relId(borrower.company)!
   const dueDate = input.dueDate ?? addDays(input.transferDate, AUTO_LOAN_DUE_DAYS)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || dueDate < input.transferDate) fail(400, 'VALIDATION', 'Jatuh tempo pinjaman tidak boleh sebelum tanggal transfer.', 'loanDueDate')
+  await lockFunds(req, [company]) // before the PJ counter, like submitLoan / instructProjectLoan (one lock order, no deadlock)
   const { docNo } = await allocateDocNo(req, 'project_loan', { companyId: company, date: parseBusinessDate(input.transferDate) })
   const now = new Date().toISOString()
   const loan = (await req.payload.create({

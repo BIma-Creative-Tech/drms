@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { addDays } from '@/domain/expense/types'
 import { resetRateLimits } from '@/lib/rate-limit'
 
-import { auditRows, fixturePm, getTestPayload, installLocalJwks, sqlAs, sqlError } from './helpers'
+import { auditRows, getTestPayload, installLocalJwks, sqlAs, sqlError } from './helpers'
 import { api, makeFlowUser, makeWorld, sysCreate, type FlowUser } from './flow-world'
 
 /**
@@ -30,6 +30,7 @@ let pB = 0
 let today = ''
 let admin: FlowUser
 let adminStaff: FlowUser
+let pmUser: FlowUser
 let finance: FlowUser
 let direktur: FlowUser
 let owner: FlowUser
@@ -61,7 +62,8 @@ beforeAll(async () => {
   finance = await makeFlowUser(['pk-finance'], 'pjt-finance', null, { company: R })
   direktur = await makeFlowUser(['pk-owner'], 'pjt-direktur', null, { company: R })
   owner = await makeFlowUser(['pk-principal'], 'pjt-owner', null, { company: R })
-  const pm = await fixturePm(R)
+  pmUser = await makeFlowUser(['pk-pm'], 'pjt-pm', null, { company: R })
+  const pm = pmUser.id
   pA = await sysCreate('projects', { company: R, code: 'PJT-A', name: 'PJT Proyek A', pm, budget: 0, status: 'berjalan', cashAccount: accA })
   pB = await sysCreate('projects', { company: R, code: 'PJT-B', name: 'PJT Proyek B', pm, budget: 0, status: 'berjalan', cashAccount: accB })
   await sqlAs('owner', 'UPDATE companies SET fund_check_enabled = true WHERE id = $1', [R])
@@ -86,7 +88,16 @@ describe('ADR 0034: inter-project loan and repayment without approval', () => {
     const over = await file(admin, 11 * JT)
     expect(over.status, JSON.stringify(over.body)).toBe(409)
     expect(over.body.code).toBe('FUND_INSUFFICIENT')
-    expect((await sqlAs('app', "SELECT count(*)::int AS n FROM project_loans WHERE company_id = $1 AND status <> 'draft'", [R])).rows[0].n).toBe(0)
+    expect(JSON.stringify(over.body)).toContain('tersedia Rp')
+    const byPm = await file(pmUser, 11 * JT)
+    expect(byPm.body.code).toBe('FUND_INSUFFICIENT')
+    expect(JSON.stringify(byPm.body)).not.toContain('tersedia') // the PM does not learn the balance
+    const unmapped = await sysCreate('projects', { company: R, code: 'PJT-N', name: 'PJT Tanpa Akun', pm: pmUser.id, budget: 0, status: 'berjalan', cashAccount: null })
+    const noAccount = await file(finance, 1 * JT, { borrowerProjectId: unmapped })
+    expect(noAccount.status, JSON.stringify(noAccount.body)).toBe(409)
+    expect(JSON.stringify(noAccount.body)).toContain('belum punya pusat biaya')
+    await ok(file(finance, 1 * JT, { borrowerProjectId: unmapped, kind: 'barang' }), 201) // goods: a claim, no cash
+    expect((await sqlAs('app', "SELECT count(*)::int AS n FROM project_loans WHERE company_id = $1 AND status <> 'draft' AND kind = 'dana'", [R])).rows[0].n).toBe(0)
   })
 
   it('2. submitted = transfer order: Finance told, Direktur + Owner informed, dana bebas reserved; cancelled with a reason before the transfer', async () => {

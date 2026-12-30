@@ -261,8 +261,9 @@ void main() {
       expect(find.byKey(const Key('fund-route')), findsNothing);
       expect(
         _text(tester, 'fund-blocked-text'),
-        'Dana bebas akun kas CSR SEPASO/KUTIM tidak cukup — kurang Rp 447.500. Tolak, atau Owner menginstruksikan '
-        'pinjaman antar proyek ke akun ini lalu menyetujui setelah Finance mentransfernya.',
+        'Dana bebas akun kas CSR SEPASO/KUTIM tidak cukup — kurang Rp 447.500. Tolak, atau Owner, Finance atau '
+        'Admin menginstruksikan pinjaman antar proyek ke akun ini; pengajuan disetujui setelah '
+        'Finance mentransfernya.',
       );
       expect(_onPressed(tester, find.byKey(const Key('action-approve'))), isNull);
     });

@@ -3800,7 +3800,7 @@ class AppLocalizationsId extends AppLocalizations {
       'Nomor PJ diberikan dan pinjaman dana langsung masuk Antrian Transfer Finance, tanpa persetujuan. Isi pinjaman tidak dapat diubah lagi.';
 
   @override
-  String get loanSubmitted => 'Pinjaman diajukan. Dana menunggu transfer Finance.';
+  String get loanSubmitted => 'Pinjaman diajukan. Untuk dana, Finance mentransfer lewat Antrian Transfer.';
 
   @override
   String get loanSavedDraft => 'Draft pinjaman tersimpan.';
@@ -3816,6 +3816,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get loanCancelPrompt => 'Pinjaman dibatalkan (tidak dihapus). Alasan wajib.';
+
+  @override
+  String get loanCancelReversePrompt =>
+      'Dana sudah ditransfer: kas keluar dan kas masuknya dibalik otomatis, dan pinjaman dibatalkan. Transfer bank yang sebenarnya harus dikembalikan sendiri. Alasan wajib.';
 
   @override
   String get loanApprove => 'Setujui';

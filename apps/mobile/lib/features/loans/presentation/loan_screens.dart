@@ -519,7 +519,9 @@ class _LoanDetailScreenState extends ConsumerState<LoanDetailScreen> {
         builder: (_) => _ReasonDialog(
           title: action == LoanAction.reject ? t.loanRejectTitle(l.title) : t.loanCancelTitle,
           summary: summary,
-          prompt: action == LoanAction.reject ? t.loanRejectPrompt : t.loanCancelPrompt,
+          prompt: action == LoanAction.reject
+              ? t.loanRejectPrompt
+              : (l.disbursedAt != null ? t.loanCancelReversePrompt : t.loanCancelPrompt),
           confirm: label,
         ),
       );

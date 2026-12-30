@@ -21,7 +21,7 @@ database (2 additive migrations `20261230_10xx00_d3012_*`) + APK 0.18.0. Expense
 
 ### Added
 
-- Lender fund check at submit and at the transfer for every loan (PTs with the fund check on); notifications
+- A loan of money needs a Pusat Biaya on both projects (409 otherwise). Lender fund check at submit and at the transfer for every loan (PTs with the fund check on); notifications
   `project_loan.cancelled` and `project_loan.repayment_cancelled`; API `totals.awaitingTransfer`.
 
 **Web dev-dependency security fix (next web release; no code change)** (branch `fix/d2912-aab-gitleaks-allow`):
